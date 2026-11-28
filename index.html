@@ -426,6 +426,24 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 .comp-v small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
 .comp-d{width:74px;text-align:right;font-weight:800;font-size:12.5px;color:var(--muted)}
 .comp-d.up{color:var(--neg)} .comp-d.down{color:var(--pos)}
+.fab{position:fixed;right:max(20px, calc((100vw - 980px)/2 - 76px));bottom:28px;z-index:31;width:56px;height:56px;border-radius:18px;border:none;background:var(--primary);color:var(--primary-ink);display:grid;place-items:center;box-shadow:0 10px 24px color-mix(in srgb,var(--primary) 35%,transparent),0 2px 6px rgba(0,0,0,.15);padding:0}
+.fab svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2.6;stroke-linecap:round}
+.fab:active{transform:scale(.95)}
+@media (max-width:1140px){.fab{right:20px}}
+@media (max-width:720px){.fab{right:16px;bottom:calc(92px + env(safe-area-inset-bottom));width:54px;height:54px}.fab-space{height:70px}}
+.atajos{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.atajo{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:700;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atajo:hover{border-color:var(--primary);color:var(--primary)}
+.mov-sheet{grid-template-columns:1fr 1fr}
+.mov-sheet .full{grid-column:1/-1}
+.mov-filtros{display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin:0 0 6px}
+.mf-q{position:relative;display:block}
+.mf-q svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.mf-q .inp{padding-left:34px}
+@media (max-width:420px){.mov-filtros{grid-template-columns:1fr}}
+.x.rep{display:grid;place-items:center}
+.x.rep svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.x.rep:hover{color:var(--primary)}
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
 </style>
 </head>
@@ -450,8 +468,14 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '2.11';
+const VERSION = '2.12';
 const CHANGELOG = [
+  {v:'2.12', fecha:'28 nov 2026', items:[
+    'Nuevo: botón «+» flotante para registrar un gasto desde cualquier pestaña, sin ir a Movimientos.',
+    'Buscador y filtro por categoría en la lista de movimientos, con el total de lo que encontrás.',
+    'La app aprende tus gastos frecuentes: al escribir la descripción te la sugiere y pone sola la categoría, y arriba del formulario tenés atajos («Súper», «Nafta»…) que completan descripción, categoría y último monto.',
+    '«Repetir» en cada movimiento: lo vuelve a cargar con la fecha de hoy (con Deshacer).'
+  ]},
   {v:'2.11', fecha:'28 nov 2026', items:[
     'Nuevo: «Presupuesto» por categoría en el Resumen. Le ponés un tope a cada categoría y ves una barra con cuánto llevás; se pone ámbar al 80 % y roja al pasarte.',
     'Te avisa arriba del Resumen cuando una categoría llega al 80 % o se pasa, y también en el momento de registrar el gasto que la hizo llegar.',
@@ -786,7 +810,7 @@ async function storeSetMany(entries){
 }
 
 let config, current, hist;
-const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, orden:'manual', reordenar:false, reordMsg:''};
+const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
 
 /* ---------- Aviso de respaldo (v1.4) ----------
    Vive en meta.respaldo = {ultimo: ms|null, base: ms, pospuesto: ms|null}. No es parte de los datos
@@ -892,6 +916,7 @@ async function load(){
   if(meta.aviso && typeof meta.aviso==='object' && AVISO_DIAS_OPC.includes(Number(meta.aviso.dias))) ui.avisoDias=Number(meta.aviso.dias);
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
   if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
+  if(Array.isArray(meta.movRec)) ui.movRec=meta.movRec.filter(o=>o && typeof o.d==='string' && o.d.trim()).slice(0,MOVREC_MAX);
   if(meta.notif && typeof meta.notif==='object'){ ui.notif.activo=!!meta.notif.activo; ui.notif.ultimo=typeof meta.notif.ultimo==='string'?meta.notif.ultimo:null; }
   await storeSet('meta', JSON.stringify({...meta, schemaVersion:SCHEMA_VERSION, appVersion:VERSION, respaldo:rsp}));
 }
@@ -959,6 +984,9 @@ const IC = {
   target:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
   flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   pace:'<path d="M4 18a8 8 0 1116 0M12 18l4-6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  repeat:'<path d="M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   install:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/>',
   sort:'<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h7M14 11h5M14 16h3"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -1521,27 +1549,92 @@ function provCard(){
     <p class="sheet-note">Si apartás esto todos los meses, cuando llega cada pago ya tenés la plata. Es una sugerencia: el estimado dividido por los meses entre pago y pago.</p>
     ${l.map(fila).join('')}</div>`;
 }
+/* ---------- Movimientos: carga rápida, buscador y repetir (v2.12) ----------
+   meta.movRec = [{d, c, m, n, t}] (descripción, categoría, último monto, veces, última vez): lo que más cargás,
+   para sugerir la descripción (datalist), poner la categoría sola y mostrar atajos. No son datos del mes:
+   sin cambio de esquema. ui.movQ / ui.movCat filtran la lista (solo en memoria). */
+const MOVREC_MAX = 40;
+const normTxt = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+function movRecientes(){ return [...ui.movRec].sort((a,b)=>(b.n||0)-(a.n||0) || (b.t||0)-(a.t||0)); }
+async function recordarMov(d, c, m){
+  const k=normTxt(d); let l=ui.movRec.filter(o=>normTxt(o.d)!==k); const prev=ui.movRec.find(o=>normTxt(o.d)===k);
+  l.unshift({d:d.trim(), c, m, n:(prev?.n||0)+1, t:Date.now()});
+  l=l.sort((a,b)=>(b.n||0)-(a.n||0) || (b.t||0)-(a.t||0)).slice(0,MOVREC_MAX); ui.movRec=l;
+  try{ await metaPatch(mt=>{ mt.movRec=l; }); }catch(e){}
+}
+function movSugs(){
+  const vistos=new Set(), out=[];
+  movRecientes().concat(current.movimientos.map(m=>({d:m.desc}))).forEach(o=>{ const k=normTxt(o.d); if(k && !vistos.has(k)){ vistos.add(k); out.push(o.d); } });
+  return out.slice(0,60);
+}
+function movAtajos(){ return movRecientes().slice(0,6); }
+function movCampos(pref=''){
+  const at=movAtajos();
+  return `${at.length?`<div class="atajos" role="group" aria-label="Gastos frecuentes">${at.map((o,i)=>`<button type="button" class="atajo" data-act="mov-atajo" data-i="${i}" title="${esc(o.d)} · ${cat(o.c).label}${o.m?` · ${money(o.m)}`:''}">${esc(o.d)}</button>`).join('')}</div>`:''}
+      <div class="field full"><label>Descripción</label><input class="inp" name="desc" placeholder="Ej: Supermercado" maxlength="80" list="${pref}mov-sugs" autocomplete="off"><datalist id="${pref}mov-sugs">${movSugs().map(d=>`<option value="${esc(d)}"></option>`).join('')}</datalist></div>
+      <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" placeholder="$ 0"></div>
+      <div class="field"><label>Categoría</label><select class="inp" name="categoria">${catOptions('comida')}</select></div>
+      <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div>`;
+}
+function llenarAtajo(form, i){
+  const o=movAtajos()[i]; if(!o || !form) return;
+  form.querySelector('[name=desc]').value=o.d;
+  if(CATS[o.c]) form.querySelector('[name=categoria]').value=o.c;
+  const mi=form.querySelector('[name=monto]'); mi.value = o.m ? numStr(o.m) : '';
+  delete form.dataset.ok; mi.focus(); mi.select?.();
+}
+function catDeDesc(form){
+  const d=form?.querySelector('[name=desc]'); if(!d) return;
+  const o=ui.movRec.find(x=>normTxt(x.d)===normTxt(d.value));
+  if(o && CATS[o.c]) form.querySelector('[name=categoria]').value=o.c;
+}
+async function registrarMov(form){
+  const fd=new FormData(form);
+  const desc=String(fd.get('desc')||'').trim(), fecha=String(fd.get('fecha')||''), errores={}, avisos={};
+  if(!desc) errores.desc='Escribí qué compraste o pagaste';
+  const monto=montoCampo(fd,'monto',errores,true);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || isNaN(new Date(fecha+'T12:00:00'))) errores.fecha='Elegí una fecha';
+  if(monto!==''){ const ing=totals().ingresos; if(ing>0 && monto>ing) avisos.monto=`Es más que todos los ingresos del mes (${money(ing)}). ¿Está bien?`; }
+  const [mm,yy]=parseMes(current.mesLabel);
+  if(!errores.fecha && mm>=0 && (+fecha.slice(0,4)!==yy || +fecha.slice(5,7)-1!==mm)) avisos.fecha=`Esta fecha no es de ${current.mesLabel}. ¿La registrás igual en este mes?`;
+  if(!validarForm(form, errores, avisos)) return false;
+  const cat0=CATS[fd.get('categoria')]?fd.get('categoria'):'otros', antes=totals().porCat[cat0]||0;
+  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now()});
+  await saveAll(); await recordarMov(desc, cat0, Number(monto));
+  return {msg:'Gasto registrado'+presCruce(cat0, antes, antes+Number(monto))};
+}
+function sheetMov(){
+  openSheet({title:'Registrar gasto', body:`<p class="sheet-note">Compras y gastos variables de ${esc(current.mesLabel)}.</p><div class="fields mov-sheet">${movCampos('s-')}</div>`,
+    actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Agregar',primary:true,fn:async(form)=>{ const r=await registrarMov(form); if(!r) return false; render(); toast(r.msg); }}]});
+  const f=sheetActual?.form; if(!f) return;
+  f.querySelectorAll('[data-act=mov-atajo]').forEach(b=>b.onclick=()=>llenarAtajo(f, Number(b.dataset.i)));
+  f.querySelector('[name=desc]').addEventListener('change', ()=>catDeDesc(f));
+}
+function movFiltrados(){
+  const q=normTxt(ui.movQ);
+  return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!q || normTxt(m.desc).includes(q) || normTxt(cat(m.categoria).label).includes(q) || String(m.monto).includes(q.replace(/\./g,''))));
+}
 function viewMov(t){
-  const byDay={};
-  [...current.movimientos].sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.ts-a.ts).forEach(m=>{(byDay[m.fecha] ||= []).push(m);});
+  const byDay={}, filt=movFiltrados(), hayFiltro=!!(ui.movQ.trim()||ui.movCat), totF=filt.reduce((a,m)=>a+(Number(m.monto)||0),0);
+  [...filt].sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.ts-a.ts).forEach(m=>{(byDay[m.fecha] ||= []).push(m);});
   const days=Object.keys(byDay);
   return `<div class="card">
     <div class="card-h"><h2>Registrar gasto</h2><span class="sub">Compras y gastos variables del mes</span></div>
     <form id="mov-form" class="qa" autocomplete="off" novalidate>
-      <div class="field full"><label>Descripción</label><input class="inp" name="desc" placeholder="Ej: Supermercado" maxlength="80"></div>
-      <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" placeholder="$ 0"></div>
-      <div class="field"><label>Categoría</label><select class="inp" name="categoria">${catOptions('comida')}</select></div>
-      <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div>
+      ${movCampos()}
       <div class="field full" style="justify-content:flex-end"><span class="hide-sm" aria-hidden="true" style="font-size:12px">&nbsp;</span><button class="btn" style="justify-content:center;padding:12px 18px">Agregar</button></div>
     </form>
   </div>
   <div class="card">
-    <div class="card-h"><h2>Movimientos</h2><span class="sub">${current.movimientos.length} · ${money(t.variables)}</span></div>
+    <div class="card-h"><h2>Movimientos</h2><span class="sub">${hayFiltro?`${filt.length} de ${current.movimientos.length} · ${money(totF)}`:`${current.movimientos.length} · ${money(t.variables)}`}</span></div>
+    ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
+      <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
+    ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
       return `<div class="day-h" data-key="d-${d}"><span>${fmtFecha(d)}</span><span>${money(tot)}</span></div>`+
       byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}</div></div>
-        <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
-    }).join('') : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
+        <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
+    }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
 }
 function histChart(){
@@ -1595,7 +1688,9 @@ function render(){
   const app=document.getElementById('app'), nuevo=document.createElement('main');
   nuevo.innerHTML = hero(t) + nav() + views[ui.tab](t) +
     `<div class="card" style="display:none" id="sm-close"></div>
-     <button class="btn block" data-act="cerrar-mes" style="margin-top:4px" id="close-mobile">Cerrar ${esc(current.mesLabel)}</button>`;
+     <button class="btn block" data-act="cerrar-mes" style="margin-top:4px" id="close-mobile">Cerrar ${esc(current.mesLabel)}</button>
+     <div class="fab-space" aria-hidden="true"></div>
+     <button class="fab" data-act="fab" aria-label="Registrar un gasto" title="Registrar un gasto">${svg('plus')}</button>`;
   if(app.querySelector('.hero')) morphHijos(app, nuevo); else app.replaceChildren(...nuevo.childNodes);
   document.getElementById('close-mobile').style.display = matchMedia('(max-width:720px)').matches ? '' : 'none';
   asociarLabels(document.getElementById('app'));
@@ -2186,6 +2281,14 @@ document.addEventListener('click', async e=>{
     case 'vista': ui.vistaFijos=el.dataset.f; ui.reordenar=false; render(); break;
     case 'orden': sheetOrden(); break;
     case 'presupuesto': sheetPresupuesto(); break;
+    case 'fab': sheetMov(); break;
+    case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
+    case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
+    case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
+      const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now()};
+      current.movimientos.push(n); await saveAll(); render();
+      toast(`Repetido: ${m.desc} · ${money(m.monto)}`, async()=>{ if(current!==cur){ toast('Ya no se puede deshacer: el mes cambió'); return; } current.movimientos=current.movimientos.filter(x=>x!==n); await saveAll(); render(); });
+      break; }
     case 'cierre-luego': { const h=todayISO(); ui.cierrePospuesto=h; await metaPatch(mt=>{ mt.cierre={pospuesto:h}; }); render(); toast('Te lo recuerdo mañana'); break; }
     case 'reordenar': empezarReordenar(); break;
     case 'reordenar-fin': ui.reordenar=false; ui.reordMsg=''; render(); window.scrollTo({top:0,behavior:'smooth'}); document.querySelector('#app [data-act=reordenar]')?.focus({preventScroll:true}); toast('Orden guardado'); break;
@@ -2241,20 +2344,18 @@ document.addEventListener('click', async e=>{
 });
 document.addEventListener('submit', async e=>{
   if(e.target.id!=='mov-form') return;
-  e.preventDefault(); const fd=new FormData(e.target);
-  const form=e.target, desc=fd.get('desc').trim(), fecha=String(fd.get('fecha')||''), errores={}, avisos={};
-  if(!desc) errores.desc='Escribí qué compraste o pagaste';
-  const monto=montoCampo(fd,'monto',errores,true);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || isNaN(new Date(fecha+'T12:00:00'))) errores.fecha='Elegí una fecha';
-  if(monto!==''){ const ing=totals().ingresos; if(ing>0 && monto>ing) avisos.monto=`Es más que todos los ingresos del mes (${money(ing)}). ¿Está bien?`; }
-  const [mm,yy]=parseMes(current.mesLabel);
-  if(!errores.fecha && mm>=0 && (+fecha.slice(0,4)!==yy || +fecha.slice(5,7)-1!==mm)) avisos.fecha=`Esta fecha no es de ${current.mesLabel}. ¿La registrás igual en este mes?`;
-  if(!validarForm(form, errores, avisos)) return;
-  const cat0=fd.get('categoria'), antes=totals().porCat[cat0]||0;
-  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now()});
+  e.preventDefault(); const form=e.target;
+  const r=await registrarMov(form); if(!r) return;
   form.reset(); delete form.dataset.ok;
-  await saveAll(); render(); toast('Gasto registrado'+presCruce(cat0, antes, antes+Number(monto)));
+  render(); toast(r.msg);
   document.querySelector('#mov-form [name=desc]')?.focus();
+});
+document.addEventListener('input', e=>{
+  if(e.target.id==='mov-buscar'){ ui.movQ=e.target.value; render(); }
+});
+document.addEventListener('change', e=>{
+  if(e.target.id==='mov-cat'){ ui.movCat=CATS[e.target.value]?e.target.value:''; render(); }
+  if(e.target.name==='desc' && e.target.closest('#mov-form')) catDeDesc(e.target.form);
 });
 document.addEventListener('focusout', e=>{
   if(e.target.classList?.contains('money')){ const r=leerMonto(e.target.value); if(!r.error && r.n!=='' && e.target.value!==numStr(r.n)){ e.target.value=numStr(r.n); } }

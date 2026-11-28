@@ -88,6 +88,11 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     registrar); ritmo del mes (disponible por día, promedio, proyección); top 5; comparación con el último mes
     cerrado; recordatorio de cierre (últimos 3 días, hoy termina, mes pasado, «Más tarde» hasta mañana);
     contraste AA; 390 claro y 1280 oscuro
+  - (v2.12) movimientos (fecha fija): botón «+» flotante en todas las pestañas (sin tapar la barra) que abre
+    «Registrar gasto» con validación; recuerda lo cargado (meta.movRec) para atajos que completan descripción,
+    categoría y monto, sugerencias (datalist) y categoría automática; buscador sin acentos, filtro por categoría,
+    «Nada coincide» + Limpiar, foco conservado al escribir; «Repetir» con fecha de hoy y Deshacer; contraste AA;
+    390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -158,7 +163,7 @@ def flujo(b, w, h, theme):
     # cargar movimiento
     page.click('.nav [data-tab=movimientos]')
     page.fill('#mov-form [name=desc]', 'Farmacia'); page.fill('#mov-form [name=monto]', '12.500')
-    page.click('#mov-form button')
+    page.click('#mov-form button.btn')
     page.wait_for_timeout(150)
     check(page.locator('.row-title', has_text='Farmacia').count() == 1, f'{label}: cargar movimiento')
     movs = page.evaluate(f"JSON.parse(localStorage.getItem('{P}current')).movimientos")
@@ -237,7 +242,7 @@ def doble_copia(b):
     # 2) Un cambio se escribe en las dos
     page.click('.nav [data-tab=movimientos]')
     page.fill('#mov-form [name=desc]', 'Verdulería'); page.fill('#mov-form [name=monto]', '4.321'); page.fill('#mov-form [name=fecha]', '2026-10-15')
-    page.click('#mov-form button'); page.wait_for_timeout(200)
+    page.click('#mov-form button.btn'); page.wait_for_timeout(200)
     check(any(m['monto'] == 4321 for m in json.loads(page.evaluate(IDB_READ, 'current'))['movimientos']), 'movimiento nuevo también en IndexedDB')
     # 3) Se borra localStorage: al reabrir se recupera todo desde IndexedDB
     page.evaluate('localStorage.clear()'); page.reload(); page.wait_for_selector('.hero'); page.wait_for_timeout(200)
@@ -369,7 +374,7 @@ def respaldo_texto(b):
                 # cambiar datos y restaurar desde el texto (con texto alrededor, como en un mail)
                 page.click('.nav [data-tab=movimientos]')
                 page.fill('#mov-form [name=desc]', 'Kiosco'); page.fill('#mov-form [name=monto]', '999'); page.fill('#mov-form [name=fecha]', '2026-10-15')
-                page.click('#mov-form button'); page.wait_for_timeout(200)
+                page.click('#mov-form button.btn'); page.wait_for_timeout(200)
                 check(len(get(page, 'current')['movimientos']) == 2, 'cambio local antes de restaurar')
                 page.click('.appbar [data-act=menu]'); page.click('[data-run=pegar]'); page.wait_for_selector('.sheet textarea')
                 page.fill('.sheet textarea', 'Respaldo del martes:\n' + clip + '\n-- enviado desde mi celular')
@@ -513,26 +518,26 @@ def validacion(b):
         page.keyboard.press('Escape'); page.wait_for_timeout(100)
         # Movimientos
         page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
-        page.click('#mov-form button'); page.wait_for_timeout(150)
+        page.click('#mov-form button.btn'); page.wait_for_timeout(150)
         check(page.locator('#mov-form [aria-invalid=true]').count() == 2, f'{label}: movimiento vacío marca descripción y monto')
         page.fill('#mov-form [name=desc]', 'Kiosco'); page.fill('#mov-form [name=monto]', '0')
-        page.click('#mov-form button'); page.wait_for_timeout(150)
+        page.click('#mov-form button.btn'); page.wait_for_timeout(150)
         check('mayor a' in page.inner_text('#mov-form'), f'{label}: monto 0 no se acepta')
-        page.fill('#mov-form [name=monto]', '12,500'); page.click('#mov-form button'); page.wait_for_timeout(150)
+        page.fill('#mov-form [name=monto]', '12,500'); page.click('#mov-form button.btn'); page.wait_for_timeout(150)
         check('12.500' in page.inner_text('#mov-form'), f'{label}: sugiere 12.500 para «12,500»')
         no_hscroll(page, w, label + ' movimiento con error')
         page.screenshot(path=str(SHOTS / f'validacion-mov-{w}-{theme}.png'))
         check(len(get(page, 'current')['movimientos']) == 1, f'{label}: nada registrado con errores')
         # Fecha de otro mes (los datos son de Octubre 2026) + monto mayor a los ingresos
         page.fill('#mov-form [name=monto]', '2000000'); page.fill('#mov-form [name=fecha]', '2026-11-03')
-        page.click('#mov-form button'); page.wait_for_timeout(150)
-        check(page.locator('#mov-form .f-msg.warn').count() == 2 and page.inner_text('#mov-form button') == 'Agregar igual', f'{label}: avisos de fecha de otro mes y monto mayor a ingresos')
+        page.click('#mov-form button.btn'); page.wait_for_timeout(150)
+        check(page.locator('#mov-form .f-msg.warn').count() == 2 and page.inner_text('#mov-form button.btn') == 'Agregar igual', f'{label}: avisos de fecha de otro mes y monto mayor a ingresos')
         page.screenshot(path=str(SHOTS / f'validacion-mov-aviso-{w}-{theme}.png'))
-        page.click('#mov-form button'); page.wait_for_timeout(200)
+        page.click('#mov-form button.btn'); page.wait_for_timeout(200)
         movs = get(page, 'current')['movimientos']
         check(len(movs) == 2 and movs[-1]['monto'] == 2000000 and movs[-1]['fecha'] == '2026-11-03', f'{label}: «Agregar igual» registra')
         page.fill('#mov-form [name=desc]', 'Pan'); page.fill('#mov-form [name=monto]', '1500.50'); page.fill('#mov-form [name=fecha]', '2026-10-20')
-        page.click('#mov-form button'); page.wait_for_timeout(200)
+        page.click('#mov-form button.btn'); page.wait_for_timeout(200)
         check(get(page, 'current')['movimientos'][-1]['monto'] == 1500.5, f'{label}: 1500.50 se registra directo como 1500,5')
         # Nombre del mes vacío
         page.evaluate('sheetRename()'); page.wait_for_selector('.sheet')
@@ -736,7 +741,7 @@ def redibujo(b):
         page.fill('#mov-form [name=desc]', 'Farmacia'); page.fill('#mov-form [name=monto]', '4.200')
         page.evaluate("async () => { current.gastos.g1.pagado = true; await saveAll(); render(); }"); page.wait_for_timeout(150)
         check(page.input_value('#mov-form [name=desc]') == 'Farmacia' and page.input_value('#mov-form [name=monto]') == '4.200', f'{label}: lo escrito sobrevive a un redibujo')
-        page.fill('#mov-form [name=fecha]', '2026-10-09'); page.click('#mov-form button'); page.wait_for_timeout(250)
+        page.fill('#mov-form [name=fecha]', '2026-10-09'); page.click('#mov-form button.btn'); page.wait_for_timeout(250)
         movs = get(page, 'current')['movimientos']
         check(any(m['desc'] == 'Farmacia' and m['monto'] == 4200 for m in movs), f'{label}: el movimiento se registra')
         hoy = page.evaluate('todayISO()')
@@ -1676,7 +1681,7 @@ def analisis(b):
         # registrar un gasto que pasa el tope
         page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
         page.fill('#mov-form [name=desc]', 'Almacén de prueba'); page.fill('#mov-form [name=monto]', '25000'); page.select_option('#mov-form [name=categoria]', 'comida')
-        page.click('#mov-form button'); page.wait_for_timeout(300)
+        page.click('#mov-form button.btn'); page.wait_for_timeout(300)
         check('Te pasaste del presupuesto de Comida' in txt(page, '#toast'), f'{label}: aviso al registrar ({txt(page, "#toast")!r})')
         page.click('.nav [data-tab=resumen]'); page.wait_for_timeout(150)
         check('Te pasaste en 2 categorías' in txt(page, '#aviso-pres'), f'{label}: el aviso se actualiza')
@@ -1704,6 +1709,81 @@ def analisis(b):
     check('Octubre 2026 ya terminó' in txt(page, '#aviso-cierre') and 'Mes terminado' in txt(page, '[data-key=ritmo]') and page.locator('[data-key=comp]').count() == 0, 'mes pasado: recordatorio, ritmo cerrado y sin comparación')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def movimientos(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    movs = [{'id': 'm1', 'desc': 'Súper de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-11-03', 'ts': 1},
+            {'id': 'm2', 'desc': 'Verdulería de prueba', 'monto': 30000, 'categoria': 'comida', 'fecha': '2026-11-10', 'ts': 2},
+            {'id': 'm3', 'desc': 'Cine de prueba', 'monto': 40000, 'categoria': 'ocio', 'fecha': '2026-11-12', 'ts': 3}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': [], 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [], 'meta': {'schemaVersion': 4, 'appVersion': '2.11', 'vistoNovedades': ['2.12'], 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    filas = lambda page: page.evaluate("[...document.querySelectorAll('#app .row[data-key^=m-]')].map(e=>e.dataset.key.slice(2))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'movimientos {w} {theme}'
+        print(f'\n== Movimientos (v2.12) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        ok = True
+        for tab in ['resumen', 'fijos', 'movimientos', 'historial']:
+            page.click(f'.nav [data-tab={tab}]'); page.wait_for_timeout(120)
+            ok = ok and page.locator('#app .fab').count() == 1 and page.is_visible('#app .fab')
+        check(ok, f'{label}: «+» en todas las pestañas')
+        if w < 721:
+            fb, nb = page.locator('#app .fab').bounding_box(), page.locator('.nav').bounding_box()
+            check(fb['y'] + fb['height'] <= nb['y'] and fb['x'] + fb['width'] <= w, f'{label}: el «+» no tapa la barra ({fb} {nb})')
+        page.click('.nav [data-tab=resumen]'); page.wait_for_timeout(120)
+        page.click('#app .fab'); page.wait_for_selector('.sheet [name=desc]')
+        check('Registrar gasto' in page.inner_text('.sheet') and page.input_value('.sheet [name=fecha]') == '2026-11-15', f'{label}: el «+» abre la hoja con la fecha de hoy')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet').count() == 1 and page.get_attribute('.sheet [name=desc]', 'aria-invalid') == 'true' and len(get(page, 'current')['movimientos']) == 3, f'{label}: vacío no guarda')
+        page.fill('.sheet [name=desc]', 'Nafta de prueba'); page.fill('.sheet [name=monto]', '12000'); page.select_option('.sheet [name=categoria]', 'transporte')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'mov-hoja-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        ms = get(page, 'current')['movimientos']
+        check(page.locator('.sheet').count() == 0 and len(ms) == 4 and ms[-1]['desc'] == 'Nafta de prueba' and ms[-1]['monto'] == 12000 and ms[-1]['categoria'] == 'transporte' and ms[-1]['fecha'] == '2026-11-15', f'{label}: se registra desde el «+»')
+        check('Gasto registrado' in txt(page, '#toast') and page.evaluate('ui.tab') == 'resumen', f'{label}: aviso y sigue en la misma pestaña')
+        rec = get(page, 'meta')['movRec']
+        check(len(rec) == 1 and rec[0]['d'] == 'Nafta de prueba' and rec[0]['c'] == 'transporte' and rec[0]['m'] == 12000 and rec[0]['n'] == 1, f'{label}: recuerda el gasto frecuente {rec}')
+        # atajos y sugerencias
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        check(page.locator('#mov-form .atajo').count() == 1 and 'Nafta de prueba' in page.inner_text('#mov-form .atajo'), f'{label}: atajo en el formulario')
+        opts = page.evaluate("[...document.querySelectorAll('#mov-sugs option')].map(o=>o.value)")
+        check(opts[0] == 'Nafta de prueba' and 'Súper de prueba' in opts and len(opts) == 4, f'{label}: sugerencias {opts}')
+        page.click('#mov-form .atajo'); page.wait_for_timeout(100)
+        check(page.input_value('#mov-form [name=desc]') == 'Nafta de prueba' and page.input_value('#mov-form [name=categoria]') == 'transporte' and page.input_value('#mov-form [name=monto]') == '12.000' and page.evaluate("document.activeElement.name") == 'monto', f'{label}: el atajo completa y deja el foco en el monto')
+        page.fill('#mov-form [name=monto]', '15000'); page.click('#mov-form button.btn'); page.wait_for_timeout(300)
+        rec = get(page, 'meta')['movRec']
+        check(rec[0]['n'] == 2 and rec[0]['m'] == 15000 and page.input_value('#mov-form [name=desc]') == '', f'{label}: segunda vez suma y actualiza el monto; formulario vacío')
+        page.fill('#mov-form [name=desc]', 'nafta de prueba'); page.dispatch_event('#mov-form [name=desc]', 'change')
+        check(page.input_value('#mov-form [name=categoria]') == 'transporte', f'{label}: categoría automática por la descripción')
+        page.fill('#mov-form [name=desc]', '')
+        # buscador
+        page.click('#mov-buscar'); page.keyboard.type('super', delay=30); page.wait_for_timeout(150)
+        check(filas(page) == ['m1'] and page.evaluate("document.activeElement.id") == 'mov-buscar' and '1 de 5' in txt(page, '#app .card:has(#mov-buscar) .card-h'), f'{label}: búsqueda sin acentos y foco conservado {filas(page)}')
+        page.fill('#mov-buscar', ''); page.dispatch_event('#mov-buscar', 'input'); page.select_option('#mov-cat', 'comida'); page.wait_for_timeout(150)
+        check(sorted(filas(page)) == ['m1', 'm2'] and '$ 80.000' in txt(page, '#app .card:has(#mov-buscar) .card-h'), f'{label}: filtro por categoría con total')
+        page.fill('#mov-buscar', 'zzz'); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        check(filas(page) == [] and 'Nada coincide' in txt(page, '#app'), f'{label}: sin resultados')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        page.click('[data-act=mov-limpiar]'); page.wait_for_timeout(150)
+        check(len(filas(page)) == 5 and page.input_value('#mov-buscar') == '' and page.input_value('#mov-cat') == '', f'{label}: «Limpiar búsqueda»')
+        # repetir
+        page.click('[data-act=rep-mov][data-id=m3]'); page.wait_for_timeout(300)
+        ms = get(page, 'current')['movimientos']
+        check(len(ms) == 6 and ms[-1]['desc'] == 'Cine de prueba' and ms[-1]['monto'] == 40000 and ms[-1]['categoria'] == 'ocio' and ms[-1]['fecha'] == '2026-11-15' and ms[-1]['id'] != 'm3', f'{label}: «Repetir» con la fecha de hoy')
+        check('Repetido: Cine de prueba' in txt(page, '#toast'), f'{label}: aviso de repetido')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'mov-lista-{w}-{theme}.png'), full_page=True)
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(len(get(page, 'current')['movimientos']) == 5, f'{label}: Deshacer del repetido')
+        page.reload(); page.wait_for_selector('.hero'); page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        check(page.locator('#mov-form .atajo').count() == 1 and page.input_value('#mov-buscar') == '', f'{label}: al recargar quedan los atajos y la búsqueda vacía')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -1723,7 +1803,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
