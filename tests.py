@@ -80,6 +80,9 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     orden de config.gastos sin perder nada, primera/última flecha deshabilitadas, foco que sigue al gasto, mensaje
     de estado, se guarda en IndexedDB, «Listo» vuelve a la lista; salir con otra pestaña; opción en el menú; con
     un solo gasto no aparece; contraste AA; 390 claro y 1280 oscuro
+  - (v2.10) instalar: «Instalar app» primero en Opciones; abierta como archivo → dirección web, Copiar y aviso de
+    datos separados; con «beforeinstallprompt» simulado → un toque llama a prompt() y avisa; el evento se usa una
+    vez; instalada (display-mode standalone simulado) → lo dice; contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -1569,6 +1572,42 @@ def orden(b):
     check(page.locator('#app .orden-bar').count() == 0, 'con un solo gasto no aparece la barra de orden')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def instalar(b):
+    BIP = """() => { const e = new Event('beforeinstallprompt', {cancelable: true}); window.__prompt = 0;
+        e.prompt = () => { window.__prompt++; return Promise.resolve(); }; e.userChoice = Promise.resolve({outcome: 'accepted'}); dispatchEvent(e); }"""
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'instalar {w} {theme}'
+        print(f'\n== Instalar app (v2.10) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed={})
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run]')
+        check(page.get_attribute('.sheet .menu-item >> nth=0', 'data-run') == 'instalar' and 'Instalar app' in page.inner_text('.sheet [data-run=instalar]'), f'{label}: primera opción del menú')
+        page.click('.sheet [data-run=instalar]'); page.wait_for_selector('.sheet .inst-url')
+        t = page.inner_text('.sheet')
+        check('gpereira-ucip.github.io/control-de-gastos' in t and 'Ojo con los datos' in t and page.get_attribute('.sheet .inst-url a', 'href') == 'https://gpereira-ucip.github.io/control-de-gastos/', f'{label}: como archivo da la dirección web y avisa de los datos')
+        page.click('#inst-copiar'); page.wait_for_timeout(200)
+        check(page.inner_text('.sheet .inst-msg') != '', f'{label}: «Copiar» responde')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(400); page.screenshot(path=str(SHOTS / f'instalar-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        page.evaluate(BIP)
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=instalar]')
+        check('pantalla de inicio' in page.inner_text('.sheet [data-run=instalar]'), f'{label}: con el evento cambia el texto')
+        page.click('.sheet [data-run=instalar]'); page.wait_for_timeout(300)
+        check(page.evaluate('window.__prompt') == 1 and 'Instalando' in page.inner_text('#toast') and page.locator('.sheet').count() == 0, f'{label}: un toque abre la instalación del navegador')
+        page.click('.appbar [data-act=menu]'); page.click('.sheet [data-run=instalar]'); page.wait_for_selector('.sheet .inst-url')
+        check(page.evaluate('window.__prompt') == 1, f'{label}: el evento se usa una sola vez; después explica')
+        page.keyboard.press('Escape')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Instalar: ya instalada')
+    ctx, page, errs = new_page(b, 390, 844, seed={}, init="""(()=>{ const mm = window.matchMedia; window.matchMedia = q => q.includes('standalone') ? {matches: true, media: q, addEventListener(){}, removeEventListener(){}} : mm.call(window, q); })()""")
+    page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=instalar]')
+    check('Ya la estás usando instalada' in page.inner_text('.sheet [data-run=instalar]'), 'el menú dice que ya está instalada')
+    page.click('.sheet [data-run=instalar]'); page.wait_for_timeout(300)
+    check('Ya estás usando Control Mensual instalada' in page.inner_text('.sheet'), 'la hoja lo explica')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -1583,28 +1622,13 @@ def primera_vez(b):
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
-    for w, h in [(390, 844), (1280, 900)]:
-        for theme in ['light', 'dark']:
-            flujo(b, w, h, theme)
-    migracion(b)
-    doble_copia(b)
-    aviso_respaldo(b)
-    respaldo_texto(b)
-    deshacer(b)
-    validacion(b)
-    accesibilidad(b)
-    redibujo(b)
-    calendario(b)
-    aviso_vence(b)
-    ics(b)
-    gcal(b)
-    notif(b)
-    anticipo(b)
-    frecuencia(b)
-    provision(b)
-    debito(b)
-    orden(b)
-    primera_vez(b)
+    SOLO = [x for x in os.environ.get('SOLO', '').split(',') if x]  # SOLO=orden,instalar corre solo esas
+    if not SOLO:
+        for w, h in [(390, 844), (1280, 900)]:
+            for theme in ['light', 'dark']:
+                flujo(b, w, h, theme)
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, primera_vez]:
+        if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
 print('\nRESULTADO:', 'TODO OK' if not fails else f'{len(fails)} FALLAS')
