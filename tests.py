@@ -83,6 +83,11 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - (v2.10) instalar: «Instalar app» primero en Opciones; abierta como archivo → dirección web, Copiar y aviso de
     datos separados; con «beforeinstallprompt» simulado → un toque llama a prompt() y avisa; el evento se usa una
     vez; instalada (display-mode standalone simulado) → lo dice; contraste AA; 390 claro y 1280 oscuro
+  - (v2.11) Resumen (esquema 4; fecha fija): migración del esquema 3 con presupuestos vacíos; presupuesto por
+    categoría (barras, niveles 80/100, aviso arriba, hoja con validación y Deshacer, toast al cruzar el tope al
+    registrar); ritmo del mes (disponible por día, promedio, proyección); top 5; comparación con el último mes
+    cerrado; recordatorio de cierre (últimos 3 días, hoy termina, mes pasado, «Más tarde» hasta mañana);
+    contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -1405,7 +1410,7 @@ def debito(b):
     gs2 = [g('ga', 'Luz de prueba', 20000, 10), g('gb', 'Agua de prueba', 9000, 20)]
     ctx, page, errs = new_page(b, 390, 844, seed=seed(gs2, 2), fecha=F)
     cfg = get(page, 'config')
-    check(get(page, 'meta')['schemaVersion'] == 3 and get(page, 'pre-migracion-esquema-2') is not None, 'esquema 3 y copia pre-migración')
+    check(get(page, 'meta')['schemaVersion'] >= 3 and get(page, 'pre-migracion-esquema-2') is not None, 'esquema 3 y copia pre-migración')
     check(all(x['debito'] is False for x in cfg['gastos']) and [x['estimado'] for x in cfg['gastos']] == [20000, 9000] and page.evaluate('totals().fijos') == 29000, 'migra sin débito y sin perder nada')
     check(aviso(page) == ['ga'] and page.locator('#aviso-debito').count() == 0, 'sin débito: la Luz figura vencida')
     page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
@@ -1507,7 +1512,7 @@ def orden(b):
         check((lista(page), fuera(page)) == esperado['manual'], f'{label}: manual = orden guardado {lista(page)} {fuera(page)}')
         page.click('#app [data-act=orden]'); page.wait_for_selector('.sheet [name=orden]')
         check(page.locator('.sheet [name=orden]').count() == 5 and page.is_checked('.sheet [name=orden][value=manual]'), f'{label}: hoja con 5 opciones y la actual marcada')
-        malos = page.evaluate(AUDIT_JS)
+        page.wait_for_timeout(400); malos = page.evaluate(AUDIT_JS)
         check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
         page.screenshot(path=str(SHOTS / f'orden-hoja-{w}-{theme}.png'))
         page.check('.sheet [name=orden][value=monto]'); page.click('.sheet .btn.ghost:has-text("Cancelar")'); page.wait_for_timeout(300)
@@ -1608,6 +1613,97 @@ def instalar(b):
     check('Ya estás usando Control Mensual instalada' in page.inner_text('.sheet'), 'la hoja lo explica')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def analisis(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, c, v):
+        return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def seed(sv=4, pres=None, mes='Noviembre 2026', hist=True):
+        gs = [g('ga', 'Alquiler de prueba', 300000, 'hogar', ''), g('gb', 'Luz de prueba', 20000, 'servicios', '')]
+        cfg = {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': gs}
+        if pres is not None: cfg['presupuestos'] = pres
+        movs = [{'id': 'm1', 'desc': 'Súper de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-11-03', 'ts': 1},
+                {'id': 'm2', 'desc': 'Verdulería de prueba', 'monto': 30000, 'categoria': 'comida', 'fecha': '2026-11-10', 'ts': 2},
+                {'id': 'm3', 'desc': 'Cine de prueba', 'monto': 40000, 'categoria': 'ocio', 'fecha': '2026-11-12', 'ts': 3},
+                {'id': 'm4', 'desc': 'Colectivo de prueba', 'monto': 5000, 'categoria': 'transporte', 'fecha': '2026-11-12', 'ts': 4}]
+        h = [{'mesLabel': 'Octubre 2026', 'ingresos': 900000, 'gastos': 390000, 'ahorro': 510000, 'guardado': '2026-11-01T10:00:00Z',
+              'detalle': {'porCat': {'hogar': 300000, 'servicios': 20000, 'comida': 60000, 'salud': 10000}, 'fijos': 320000, 'variables': 70000, 'pagados': 2, 'items': 2}}] if hist else []
+        return {'config': cfg, 'current': {'mesLabel': mes, 'gastos': {'ga': {'real': '', 'pagado': True}, 'gb': {'real': 25000, 'pagado': False}},
+                'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs}, 'history': h,
+                'meta': {'schemaVersion': sv, 'appVersion': '2.10', 'vistoNovedades': ['2.11'], 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    print('\n== Resumen (v2.11): migración del esquema 3')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(3), fecha=F)
+    check(get(page, 'meta')['schemaVersion'] == 4 and get(page, 'pre-migracion-esquema-3') is not None and get(page, 'config')['presupuestos'] == {}, 'esquema 4, copia pre-migración y presupuestos vacíos')
+    check(page.evaluate('totals().gastos') == 450000 and len(get(page, 'config')['gastos']) == 2 and len(get(page, 'current')['movimientos']) == 4, 'no se pierde nada')
+    check(page.locator('#aviso-pres').count() == 0 and 'Armar presupuesto' in txt(page, '[data-key=pres]'), 'sin topes: invitación a armar el presupuesto')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    P0 = {'comida': 100000, 'ocio': 30000}
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'resumen {w} {theme}'
+        print(f'\n== Resumen y presupuesto (v2.11) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(4, dict(P0)), fecha=F)
+        r = txt(page, '[data-key=ritmo]')
+        check('Día 15 de 30' in r and '$ 28.125' in r and '$ 8.333' in r and '$ 325.000' in r and '$ 250.000' in r, f'{label}: ritmo del mes ({r!r})')
+        tops = page.evaluate("[...document.querySelectorAll('[data-key=top5] .top-row')].map(e=>e.dataset.key.slice(2))")
+        check(tops == ['g-ga', 'm-m1', 'm-m3', 'm-m2', 'g-gb'], f'{label}: top 5 {tops}')
+        check('67 % del total' in txt(page, '[data-key="t-g-ga"]'), f'{label}: porcentaje del total')
+        comp = page.evaluate("[...document.querySelectorAll('[data-key=comp] .comp-row')].map(e=>[e.dataset.key.slice(2), e.querySelector('.comp-d').textContent])")
+        check([c[0] for c in comp] == ['ocio', 'comida', 'salud', 'servicios', 'transporte', 'hogar'] and comp[0][1] == '▲ nuevo' and comp[1][1] == '▲ 33 %' and comp[2][1] == '▼ 100 %' and comp[5][1] == 'igual', f'{label}: comparación {comp}')
+        check('Contra Octubre 2026' in txt(page, '[data-key=comp]'), f'{label}: título de la comparación')
+        pr = page.evaluate("[...document.querySelectorAll('[data-key=pres] .pres-row')].map(e=>[e.dataset.key.slice(3), e.className.split(' ').pop()])")
+        check(pr == [['ocio', 'over'], ['comida', 'warn']], f'{label}: barras del presupuesto {pr}')
+        check('Te pasaste $ 10.000 · 133 %' in txt(page, '[data-key=pr-ocio]') and 'Quedan $ 20.000 · 80 %' in txt(page, '[data-key=pr-comida]'), f'{label}: textos de las barras')
+        a = txt(page, '#aviso-pres')
+        check('Te pasaste del presupuesto de Ocio' in a and page.locator('#aviso-pres .va-row').count() == 2 and 'danger' in page.get_attribute('#aviso-pres', 'class'), f'{label}: aviso de presupuesto')
+        check(page.locator('#aviso-cierre').count() == 0, f'{label}: a mitad de mes no recuerda el cierre')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Resumen {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'resumen-an-{w}-{theme}.png'), full_page=True)
+        # hoja del presupuesto
+        page.click('[data-key=pres] [data-act=presupuesto]'); page.wait_for_selector('.sheet [name=p_comida]')
+        check(page.input_value('.sheet [name=p_comida]') == '100.000' and page.input_value('.sheet [name=p_salud]') == '' and page.locator('.sheet .pres-fields .inp').count() == 10, f'{label}: hoja con los valores actuales')
+        page.wait_for_timeout(400); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'presupuesto-hoja-{w}-{theme}.png'))
+        page.fill('.sheet [name=p_salud]', 'abc'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet').count() == 1 and page.get_attribute('.sheet [name=p_salud]', 'aria-invalid') == 'true' and get(page, 'config')['presupuestos'] == P0, f'{label}: monto inválido no guarda')
+        page.fill('.sheet [name=p_salud]', '20.000'); page.fill('.sheet [name=p_ocio]', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(get(page, 'config')['presupuestos'] == {'comida': 100000, 'salud': 20000} and page.locator('[data-key=pr-ocio]').count() == 0, f'{label}: guarda y quita el vacío')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(get(page, 'config')['presupuestos'] == P0, f'{label}: Deshacer vuelve al anterior')
+        # registrar un gasto que pasa el tope
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        page.fill('#mov-form [name=desc]', 'Almacén de prueba'); page.fill('#mov-form [name=monto]', '25000'); page.select_option('#mov-form [name=categoria]', 'comida')
+        page.click('#mov-form button'); page.wait_for_timeout(300)
+        check('Te pasaste del presupuesto de Comida' in txt(page, '#toast'), f'{label}: aviso al registrar ({txt(page, "#toast")!r})')
+        page.click('.nav [data-tab=resumen]'); page.wait_for_timeout(150)
+        check('Te pasaste en 2 categorías' in txt(page, '#aviso-pres'), f'{label}: el aviso se actualiza')
+        page.reload(); page.wait_for_selector('.hero')
+        check(get(page, 'config')['presupuestos'] == P0 and page.locator('[data-key=pres] .pres-row').count() == 2, f'{label}: se recuerda al recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Resumen: recordatorio de cierre')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(4, {}), fecha='2026-11-28T10:00:00')
+    check('Faltan 2 días para fin de mes' in txt(page, '#aviso-cierre') and 'queda 1 gasto fijo' in txt(page, '#aviso-cierre'), 'faltan 2 días, con pendientes')
+    check('Disponible por día' in txt(page, '[data-key=ritmo]') and '3 días que quedan' in txt(page, '[data-key=ritmo]'), 'ritmo con los días que quedan')
+    malos = page.evaluate(AUDIT_JS)
+    check(not malos, f'contraste AA con el recordatorio {malos[:3]}')
+    page.click('#aviso-cierre [data-act=cerrar-mes]'); page.wait_for_selector('.sheet'); 
+    check('Cerrar Noviembre 2026' in page.inner_text('.sheet'), '«Cerrar» abre la hoja de cierre'); page.keyboard.press('Escape'); page.wait_for_timeout(200)
+    page.click('[data-act=cierre-luego]'); page.wait_for_timeout(300)
+    check(page.locator('#aviso-cierre').count() == 0 and get(page, 'meta')['cierre'] == {'pospuesto': '2026-11-28'}, '«Más tarde» lo oculta por hoy')
+    page.reload(); page.wait_for_selector('.hero')
+    check(page.locator('#aviso-cierre').count() == 0, 'sigue oculto al recargar el mismo día')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    s2 = seed(4, {}); s2['meta']['cierre'] = {'pospuesto': '2026-11-28'}
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha='2026-11-30T10:00:00')
+    check('Hoy termina noviembre' in txt(page, '#aviso-cierre'), 'otro día vuelve: «Hoy termina noviembre»')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(4, {}, 'Octubre 2026', hist=False), fecha=F)
+    check('Octubre 2026 ya terminó' in txt(page, '#aviso-cierre') and 'Mes terminado' in txt(page, '[data-key=ritmo]') and page.locator('[data-key=comp]').count() == 0, 'mes pasado: recordatorio, ritmo cerrado y sin comparación')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -1627,7 +1723,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

@@ -381,6 +381,51 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 .inst-msg{min-height:16px;margin:0 2px 8px;font-size:12.5px;color:var(--pos);font-weight:600}
 .inst-pasos{margin:0;padding-left:22px;display:grid;gap:8px;font-size:14px}
 .inst-ojo{margin-top:4px}
+.grid-an:empty{display:none}
+.grid-an{align-items:start}
+.cierre-aviso{border-left-color:var(--primary)}
+.cierre-aviso .ic{background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)}
+.pres-aviso.danger{border-left-color:var(--neg)}
+.pres-aviso.danger .ic{background:color-mix(in srgb,var(--neg) 14%,transparent);color:var(--neg)}
+.nudge + .nudge{margin-top:12px}
+.pres-row{padding:10px 0;border-top:1px solid var(--border)}
+.pres-row:first-of-type{border-top:none}
+.pres-top{display:flex;justify-content:space-between;gap:8px;font-size:13.5px}
+.pres-cat{display:inline-flex;align-items:center;gap:7px;font-weight:700;min-width:0}
+.pres-cat i,.pres-dot{width:9px;height:9px;border-radius:3px;flex:none;display:inline-block}
+.pres-dot{margin-right:6px}
+.pres-num{color:var(--muted);white-space:nowrap}
+.pres-num b{color:var(--text)}
+.pres-bar{height:8px;border-radius:99px;background:var(--surface-2);margin:7px 0 5px;overflow:hidden}
+.pres-bar i{display:block;height:100%;border-radius:99px;background:var(--pos);transition:width .4s}
+.pres-row.warn .pres-bar i{background:var(--warn)}
+.pres-row.over .pres-bar i{background:var(--neg)}
+.pres-cap{font-size:12px;color:var(--muted);font-weight:600}
+.pres-row.over .pres-cap{color:var(--neg)}
+.pres-fields label{display:flex;align-items:center;flex-wrap:wrap}
+.pres-fields label small{width:100%;font-weight:500;color:var(--muted);font-size:11.5px}
+.ritmo-grid{display:grid;gap:10px}
+.rt{padding:10px 12px;border-radius:12px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px}
+.rt span{font-size:12.5px;color:var(--muted);font-weight:700}
+.rt b{font-size:20px;font-weight:800}
+.rt b.neg{color:var(--neg)} .rt b.pos{color:var(--pos)}
+.rt small{font-size:12px;color:var(--muted)}
+.top-row{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--border)}
+.top-row:first-of-type{border-top:none}
+.top-n{width:22px;height:22px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:11.5px;font-weight:800;color:var(--muted);flex:none}
+.top-main{flex:1;min-width:0}
+.top-l{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.top-nom{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.top-bar{height:6px;border-radius:99px;background:var(--surface-2);margin:6px 0 4px;overflow:hidden}
+.top-bar i{display:block;height:100%;border-radius:99px}
+.top-meta{font-size:12px;color:var(--muted)}
+.comp-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border);font-size:13.5px}
+.comp-row:first-of-type{border-top:none}
+.comp-row .pres-cat{flex:1}
+.comp-v{text-align:right;font-weight:800}
+.comp-v small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
+.comp-d{width:74px;text-align:right;font-weight:800;font-size:12.5px;color:var(--muted)}
+.comp-d.up{color:var(--neg)} .comp-d.down{color:var(--pos)}
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
 </style>
 </head>
@@ -405,8 +450,16 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '2.10';
+const VERSION = '2.11';
 const CHANGELOG = [
+  {v:'2.11', fecha:'28 nov 2026', items:[
+    'Nuevo: «Presupuesto» por categoría en el Resumen. Le ponés un tope a cada categoría y ves una barra con cuánto llevás; se pone ámbar al 80 % y roja al pasarte.',
+    'Te avisa arriba del Resumen cuando una categoría llega al 80 % o se pasa, y también en el momento de registrar el gasto que la hizo llegar.',
+    '«Ritmo del mes»: cuánto podés gastar por día hasta fin de mes, tu gasto variable promedio por día y cómo cerraría el mes si seguís a este ritmo.',
+    '«Lo que más pesa»: los 5 gastos más grandes del mes, sumando fijos y variables.',
+    '«Contra el mes anterior»: qué categorías subieron o bajaron respecto del último mes cerrado.',
+    'En los últimos 3 días del mes (o si el mes ya terminó) aparece un recordatorio para cerrarlo, con «Más tarde».'
+  ]},
   {v:'2.10', fecha:'28 nov 2026', items:[
     'Nuevo: «Instalar app» al principio de Opciones. Si el navegador lo permite, la instala con un toque, con su ícono en la pantalla de inicio o en el escritorio.',
     'Si no se puede desde ahí, te explica cómo hacerlo en tu equipo (Android, iPhone o compu), y si la tenés abierta como archivo te da la dirección web para instalarla.',
@@ -733,7 +786,7 @@ async function storeSetMany(entries){
 }
 
 let config, current, hist;
-const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, orden:'manual', reordenar:false, reordMsg:''};
+const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, orden:'manual', reordenar:false, reordMsg:''};
 
 /* ---------- Aviso de respaldo (v1.4) ----------
    Vive en meta.respaldo = {ultimo: ms|null, base: ms, pospuesto: ms|null}. No es parte de los datos
@@ -773,7 +826,7 @@ function respaldoAviso(){
    schemaVersion 0 = datos de la v1.0 (sin número de esquema).
    Para cambiar la estructura: subir SCHEMA_VERSION y agregar MIGRATIONS[n](d) que
    reciba {config,current,history} del esquema n-1 y devuelva el del esquema n. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const MIGRATIONS = {
   1(d){
     const c=d.config||{}; c.ingresos=Array.isArray(c.ingresos)?c.ingresos:[]; c.gastos=Array.isArray(c.gastos)?c.gastos:[];
@@ -792,8 +845,13 @@ const MIGRATIONS = {
   3(d){ // v2.8: débito automático por gasto fijo; todo lo que había queda sin débito
     const c=d.config||{}; (Array.isArray(c.gastos)?c.gastos:[]).forEach(x=>{ x.debito = x.debito===true; });
     return {...d, config:c};
+  },
+  4(d){ // v2.11: presupuesto por categoría (vacío: no hay topes hasta que el usuario los ponga)
+    const c=d.config||{}; c.presupuestos = limpiarPresupuestos(c.presupuestos);
+    return {...d, config:c};
   }
 };
+function limpiarPresupuestos(p){ const o={}; if(p && typeof p==='object') for(const [k,v] of Object.entries(p)){ if(CATS[k] && Number(v)>0) o[k]=Number(v); } return o; }
 function migrateData(d, from){
   from = Number(from)||0;
   for(let v=from+1; v<=SCHEMA_VERSION; v++){ if(MIGRATIONS[v]) d = MIGRATIONS[v](d); }
@@ -801,7 +859,7 @@ function migrateData(d, from){
 }
 
 function normalize(){
-  config.ingresos ||= []; config.gastos ||= [];
+  config.ingresos ||= []; config.gastos ||= []; config.presupuestos = limpiarPresupuestos(config.presupuestos);
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
@@ -833,6 +891,7 @@ async function load(){
   if(meta.ics && typeof meta.ics==='object'){ if(ICS_ALARMAS[meta.ics.alarma]) ui.ics.alarma=meta.ics.alarma; ui.ics.todos=!!meta.ics.todos; }
   if(meta.aviso && typeof meta.aviso==='object' && AVISO_DIAS_OPC.includes(Number(meta.aviso.dias))) ui.avisoDias=Number(meta.aviso.dias);
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
+  if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
   if(meta.notif && typeof meta.notif==='object'){ ui.notif.activo=!!meta.notif.activo; ui.notif.ultimo=typeof meta.notif.ultimo==='string'?meta.notif.ultimo:null; }
   await storeSet('meta', JSON.stringify({...meta, schemaVersion:SCHEMA_VERSION, appVersion:VERSION, respaldo:rsp}));
 }
@@ -897,6 +956,9 @@ const IC = {
   reset:'<path d="M4 4v6h6M20 12a8 8 0 01-14.9 4M4 12a8 8 0 0114.9-4"/>',
   card:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>',
   bell:'<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5a2 2 0 004 0"/>',
+  target:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
+  flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  pace:'<path d="M4 18a8 8 0 1116 0M12 18l4-6"/>',
   install:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/>',
   sort:'<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h7M14 11h5M14 16h3"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -1176,10 +1238,120 @@ function provNota(t){
   const p=provResumen(t); if(!p) return '';
   return `<div class="fuera-nota prov-res" data-key="prov-res"><span>Provisión sugerida para ${p.n===1?'el gasto no mensual':`los ${p.n} gastos no mensuales`}: <b>${money(p.total)}</b> por mes. Repartiendo esos pagos mes a mes, el ahorro queda en <b>${money(p.ahorro)}</b>.</span><button class="link" data-act="ver-prov">Ver detalle</button></div>`;
 }
+/* ---------- Resumen: análisis y presupuesto (v2.11) ----------
+   mesEstado(): el mes de current.mesLabel respecto de hoy. Todo es cálculo (no se guarda nada) salvo
+   config.presupuestos = {categoria: tope} (esquema 4) y meta.cierre = {pospuesto:'AAAA-MM-DD'}. */
+function mesEstado(now=new Date()){
+  const [m,y]=mesCal(), N=diasDelMes(m,y), k=(y-now.getFullYear())*12+(m-now.getMonth());
+  return {m, y, N, actual:k===0, pasado:k<0, futuro:k>0, dia: k===0 ? now.getDate() : k<0 ? N : 0};
+}
+const CIERRE_DIAS = 3;
+function cierreAviso(){
+  const e=mesEstado(), hoy=todayISO();
+  if(e.futuro || ui.cierrePospuesto===hoy) return '';
+  if(e.actual && e.dia <= e.N-CIERRE_DIAS) return '';
+  const faltan=e.N-e.dia;
+  const titulo = e.pasado ? `${current.mesLabel} ya terminó: cerralo para arrancar ${MESES[(e.m+1)%12].toLowerCase()}` : faltan===0 ? `Hoy termina ${MESES[e.m].toLowerCase()}` : `Faltan ${faltan} ${faltan===1?'día':'días'} para fin de mes`;
+  const t=totals(), pend=t.nFijos-t.nPag;
+  return `<div class="card nudge cierre-aviso" id="aviso-cierre" role="status">
+    <span class="ic">${svg('flag')}</span>
+    <div class="nudge-txt"><b>${esc(titulo)}</b>
+      <p>${e.pasado?'':'Cuando termine el mes, '}cerrá ${esc(current.mesLabel)} para guardarlo en el historial y empezar el siguiente con tus gastos fijos.${pend?` Todavía ${pend===1?'queda 1 gasto fijo':`quedan ${pend} gastos fijos`} sin marcar como ${pend===1?'pagado':'pagados'}.`:''}</p>
+      <div class="nudge-act"><button class="btn" data-act="cerrar-mes">Cerrar ${esc(current.mesLabel)}</button><button class="btn ghost" data-act="cierre-luego">Más tarde</button></div>
+    </div></div>`;
+}
+/* Presupuesto por categoría: gastado = fijos que tocan este mes (real o estimado) + movimientos. */
+function presupuestoEstado(t=totals()){
+  return Object.entries(config.presupuestos||{}).filter(([k,v])=>CATS[k] && v>0).map(([k,tope])=>{ const g=t.porCat[k]||0, pct=g/tope*100;
+    return {k, tope, g, pct, nivel: pct>=100?'over':pct>=80?'warn':'ok', resta:tope-g}; }).sort((a,b)=>b.pct-a.pct);
+}
+function presAviso(t){
+  const l=presupuestoEstado(t).filter(o=>o.nivel!=='ok'); if(!l.length) return '';
+  const over=l.filter(o=>o.nivel==='over');
+  const titulo = over.length ? (over.length===1?`Te pasaste del presupuesto de ${cat(over[0].k).label}`:`Te pasaste en ${over.length} categorías`) : (l.length===1?`${cat(l[0].k).label}: ya usaste el ${Math.floor(l[0].pct)} % del presupuesto`:`${l.length} categorías pasaron el 80 % del presupuesto`);
+  return `<div class="card nudge pres-aviso ${over.length?'danger':''}" id="aviso-pres" role="status">
+    <span class="ic">${svg('target')}</span>
+    <div class="nudge-txt"><b>${esc(titulo)}</b>
+      <div class="va-list">${l.map(o=>`<div class="va-row" data-key="pa-${o.k}"><div class="va-main"><span class="va-nom">${cat(o.k).label}</span><span class="tag ${o.nivel==='over'?'danger':'warn'}">${Math.floor(o.pct)} %</span></div>
+        <span class="va-amt">${o.resta<0?`+${money(-o.resta)}`:`quedan ${money(o.resta)}`}</span></div>`).join('')}</div>
+      <div class="nudge-links"><button type="button" class="nudge-alt" data-act="presupuesto">Ajustar presupuesto</button></div>
+    </div></div>`;
+}
+function presCard(t){
+  const l=presupuestoEstado(t);
+  if(!l.length) return `<div class="card pres" data-key="pres"><div class="card-h"><h2>Presupuesto</h2></div>
+    <p class="sheet-note">Ponele un tope a lo que querés controlar (comida, ocio…) y te avisamos al llegar al 80 % y al pasarte.</p>
+    <button class="add-row" data-act="presupuesto">+ Armar presupuesto</button></div>`;
+  const tot=l.reduce((a,o)=>a+o.tope,0), gas=l.reduce((a,o)=>a+o.g,0);
+  return `<div class="card pres" data-key="pres"><div class="card-h"><div><h2>Presupuesto</h2><div class="sub">${money(gas)} de ${money(tot)}</div></div><button class="link" data-act="presupuesto">Editar</button></div>
+    ${l.map(o=>`<div class="pres-row ${o.nivel}" data-key="pr-${o.k}">
+      <div class="pres-top"><span class="pres-cat"><i style="background:${cat(o.k).color}"></i>${cat(o.k).label}</span><span class="pres-num"><b>${money(o.g)}</b> de ${money(o.tope)}</span></div>
+      <div class="pres-bar" role="img" aria-label="${cat(o.k).label}: ${Math.floor(o.pct)} % del presupuesto"><i style="width:${Math.min(100,o.pct).toFixed(1)}%"></i></div>
+      <div class="pres-cap">${o.resta>=0?`Quedan ${money(o.resta)} · ${Math.floor(o.pct)} %`:`Te pasaste ${money(-o.resta)} · ${Math.floor(o.pct)} %`}</div></div>`).join('')}
+  </div>`;
+}
+function sheetPresupuesto(){
+  const p=config.presupuestos||{}, t=totals();
+  openSheet({title:'Presupuesto por categoría', body:`<p class="sheet-note">Escribí cuánto querés gastar como máximo por mes en cada categoría. Dejá vacío lo que no quieras controlar. Cuenta los gastos fijos del mes y los movimientos.</p>
+    <div class="fields pres-fields">${Object.keys(CATS).map(k=>`<div class="field"><label><i class="pres-dot" style="background:${cat(k).color}"></i>${cat(k).label}<small>${t.porCat[k]?`este mes ${money(t.porCat[k])}`:''}</small></label><input class="inp money" name="p_${k}" inputmode="decimal" value="${numStr(p[k]||'')}" placeholder="Sin tope"></div>`).join('')}</div>`,
+    actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Guardar',primary:true,fn:async(form,fd)=>{
+      const errores={}, nuevo={};
+      Object.keys(CATS).forEach(k=>{ const v=montoCampo(fd,'p_'+k,errores); if(v!=='' && v>0) nuevo[k]=v; });
+      if(!validarForm(form, errores)) return false;
+      const antes=config.presupuestos, cfg=config; config.presupuestos=nuevo; await saveAll(); render();
+      toast(Object.keys(nuevo).length?'Presupuesto guardado':'Presupuesto vacío: sin topes', async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } config.presupuestos=antes; await saveAll(); render(); });
+    }}]});
+}
+/* Aviso inmediato al registrar un movimiento que hace cruzar el 80 % o el 100 % de su categoría. */
+function presCruce(k, antes, despues){
+  const tope=(config.presupuestos||{})[k]; if(!(tope>0)) return '';
+  const a=antes/tope*100, d=despues/tope*100;
+  if(a<100 && d>=100) return ` · Te pasaste del presupuesto de ${cat(k).label}`;
+  if(a<80 && d>=80) return ` · ${cat(k).label}: ya usaste el ${Math.floor(d)} % del presupuesto`;
+  return '';
+}
+function ritmoCard(t){
+  const e=mesEstado(); if(e.futuro) return '';
+  const restantes=e.N-e.dia+(e.actual?1:0), prom=e.dia? t.variables/e.dia : 0;
+  const proyVar=e.actual ? prom*e.N : t.variables, proyAhorro=t.ingresos-t.fijos-proyVar, libre=t.ingresos-t.gastos;
+  const porDia = restantes>0 ? libre/restantes : 0;
+  return `<div class="card ritmo" data-key="ritmo"><div class="card-h"><div><h2>Ritmo del mes</h2><div class="sub">${e.actual?`Día ${e.dia} de ${e.N}`:'Mes terminado'}</div></div></div>
+    <div class="ritmo-grid">
+      ${e.actual?`<div class="rt"><span>Disponible por día</span><b class="${porDia<0?'neg':''}">${porDia<0?'−'+money(-porDia):money(porDia)}</b><small>${porDia<0?'ya gastaste más que lo que entra':`para los ${restantes} ${restantes===1?'día que queda':'días que quedan'}`}</small></div>`:''}
+      <div class="rt"><span>Gasto variable por día</span><b>${money(prom)}</b><small>promedio en ${e.dia} ${e.dia===1?'día':'días'}</small></div>
+      ${e.actual?`<div class="rt"><span>Si seguís a este ritmo</span><b class="${proyAhorro<0?'neg':'pos'}">${proyAhorro<0?'−'+money(-proyAhorro):money(proyAhorro)}</b><small>de ahorro a fin de mes (variables ≈ ${money(proyVar)})</small></div>`:''}
+    </div></div>`;
+}
+function topGastos(t, n=5){
+  const l=gastosDelMes().map(x=>({k:'g-'+x.id, nombre:x.nombre, cat:x.categoria, monto:eff(current.gastos[x.id].real,x.estimado), tipo:'Fijo'}))
+    .concat(current.movimientos.map(m=>({k:'m-'+m.id, nombre:m.desc, cat:m.categoria, monto:Number(m.monto)||0, tipo:fmtFecha(m.fecha)})));
+  return l.filter(o=>o.monto>0).sort((a,b)=>b.monto-a.monto).slice(0,n);
+}
+function topCard(t){
+  const l=topGastos(t); if(!l.length) return '';
+  const max=l[0].monto;
+  return `<div class="card top5" data-key="top5"><div class="card-h"><div><h2>Lo que más pesa</h2><div class="sub">Los ${l.length} gastos más grandes del mes</div></div></div>
+    ${l.map((o,i)=>`<div class="top-row" data-key="t-${o.k}"><span class="top-n">${i+1}</span><div class="top-main"><div class="top-l"><span class="top-nom">${esc(o.nombre)}</span><b>${money(o.monto)}</b></div>
+      <div class="top-bar" aria-hidden="true"><i style="width:${(o.monto/max*100).toFixed(1)}%;background:${cat(o.cat).color}"></i></div>
+      <div class="top-meta">${cat(o.cat).label} · ${esc(o.tipo)} · ${t.gastos?Math.round(o.monto/t.gastos*100):0} % del total</div></div></div>`).join('')}
+  </div>`;
+}
+function compCard(t){
+  const prev=hist[0]; const pc=prev?.detalle?.porCat; if(!pc) return '';
+  const ks=[...new Set([...Object.keys(pc),...Object.keys(t.porCat)])].filter(k=>(pc[k]||0)>0 || (t.porCat[k]||0)>0);
+  const l=ks.map(k=>{ const a=Number(pc[k])||0, b=t.porCat[k]||0; return {k,a,b,d:b-a,pct:a?(b-a)/a*100:null}; }).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,6);
+  if(!l.length) return '';
+  const e=mesEstado();
+  return `<div class="card comp" data-key="comp"><div class="card-h"><div><h2>Contra ${esc(prev.mesLabel)}</h2><div class="sub">Por categoría${e.actual?' · el mes en curso todavía no terminó':''}</div></div></div>
+    ${l.map(o=>`<div class="comp-row" data-key="c-${o.k}"><span class="pres-cat"><i style="background:${cat(o.k).color}"></i>${cat(o.k).label}</span>
+      <span class="comp-v">${money(o.b)}<small>antes ${money(o.a)}</small></span>
+      <span class="comp-d ${o.d>0?'up':o.d<0?'down':''}">${o.d===0?'igual':(o.d>0?'▲ ':'▼ ')+(o.pct===null?'nuevo':Math.abs(Math.round(o.pct))+' %')}</span></div>`).join('')}
+  </div>`;
+}
 function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
-  return `${debAviso()}${vencAviso()}${respaldoAviso()}<div class="grid">
+  return `${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="grid">
     <div class="card"><div class="card-h"><h2>¿En qué se va la plata?</h2><span class="sub">${esc(current.mesLabel)}</span></div>${donut(t)}</div>
     <div class="card"><div class="card-h"><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div>
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
@@ -1187,6 +1359,7 @@ function viewResumen(t){
       ${t.nFuera? `<p class="fuera-nota">${t.nFuera===1?'1 gasto no se paga este mes por su frecuencia. Lo ves':`${t.nFuera} gastos no se pagan este mes por su frecuencia. Los ves`} en «Gastos fijos».</p>` : ''}
       ${provNota(t)}</div>
   </div>
+  <div class="grid grid-an" style="margin-top:16px">${ritmoCard(t)}${presCard(t)}${topCard(t)}${compCard(t)}</div>
   <div class="card" style="margin-top:16px"><div class="card-h"><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div>
     ${config.ingresos.map(ingresoRow).join('')}
     <button class="add-row" data-act="add-ingreso">+ Agregar ingreso</button>
@@ -1824,6 +1997,7 @@ const MENU = {
   ics(){ sheetICS(); },
   notif(){ sheetNotif(); },
   anticipo(){ sheetAnticipo(); },
+  presupuesto(){ ui.tab='resumen'; render(); sheetPresupuesto(); },
   orden(){ ui.tab='fijos'; ui.vistaFijos='lista'; ui.reordenar=false; render(); sheetOrden(); },
   pegar(){ sheetPegar(); },
   csv(){
@@ -1924,6 +2098,7 @@ function sheetMenu(){
     it('ics','cal','Agregar vencimientos al calendario','Archivo .ics con aviso, para el celular o la compu')+
     it('notif','bell','Avisos del navegador',esc(notifEstadoTxt()))+
     it('anticipo','clock','Anticipación del aviso',`Te avisa ${diasTxt(avisoDias())} antes del vencimiento`)+
+    it('presupuesto','target','Presupuesto por categoría',Object.keys(config.presupuestos||{}).length?`${Object.keys(config.presupuestos).length} con tope`:'Sin topes todavía')+
     it('orden','sort','Ordenar gastos fijos',`Orden: ${ORDENES[ui.orden].toLowerCase()}`)+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
     it('reset','reset','Reiniciar mes actual','Vaciar montos reales y movimientos')+
@@ -2010,6 +2185,8 @@ document.addEventListener('click', async e=>{
     case 'filtro': ui.filtro=el.dataset.f; render(); break;
     case 'vista': ui.vistaFijos=el.dataset.f; ui.reordenar=false; render(); break;
     case 'orden': sheetOrden(); break;
+    case 'presupuesto': sheetPresupuesto(); break;
+    case 'cierre-luego': { const h=todayISO(); ui.cierrePospuesto=h; await metaPatch(mt=>{ mt.cierre={pospuesto:h}; }); render(); toast('Te lo recuerdo mañana'); break; }
     case 'reordenar': empezarReordenar(); break;
     case 'reordenar-fin': ui.reordenar=false; ui.reordMsg=''; render(); window.scrollTo({top:0,behavior:'smooth'}); document.querySelector('#app [data-act=reordenar]')?.focus({preventScroll:true}); toast('Orden guardado'); break;
     case 'mover': await moverGasto(id, Number(el.dataset.f)); break;
@@ -2073,9 +2250,10 @@ document.addEventListener('submit', async e=>{
   const [mm,yy]=parseMes(current.mesLabel);
   if(!errores.fecha && mm>=0 && (+fecha.slice(0,4)!==yy || +fecha.slice(5,7)-1!==mm)) avisos.fecha=`Esta fecha no es de ${current.mesLabel}. ¿La registrás igual en este mes?`;
   if(!validarForm(form, errores, avisos)) return;
-  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:fd.get('categoria'), fecha, ts:Date.now()});
+  const cat0=fd.get('categoria'), antes=totals().porCat[cat0]||0;
+  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now()});
   form.reset(); delete form.dataset.ok;
-  await saveAll(); render(); toast('Gasto registrado');
+  await saveAll(); render(); toast('Gasto registrado'+presCruce(cat0, antes, antes+Number(monto)));
   document.querySelector('#mov-form [name=desc]')?.focus();
 });
 document.addEventListener('focusout', e=>{
