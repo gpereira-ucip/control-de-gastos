@@ -444,6 +444,53 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 .x.rep{display:grid;place-items:center}
 .x.rep svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .x.rep:hover{color:var(--primary)}
+.tag.ok{background:color-mix(in srgb,var(--pos) 11%,transparent);color:color-mix(in srgb,var(--pos) 85%,var(--text))}
+.orden-links{display:inline-flex;gap:6px}
+.sug{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:11px;background:color-mix(in srgb,var(--primary) 5%,var(--surface-2));font-size:13px;color:var(--text)}
+.aum-hint{grid-column:1/-1;margin:-4px 2px 0;font-size:12.5px;font-weight:700;color:color-mix(in srgb,var(--warn) 82%,var(--text))}
+.aum-hint:empty{display:none}
+.bienvenida{border:1.5px solid color-mix(in srgb,var(--primary) 45%,var(--border))}
+.bv-h{display:flex;gap:12px;align-items:flex-start}
+.bv-h h2{margin:0;font-size:17px;font-weight:800}
+.bv-h p{margin:3px 0 0;color:var(--muted);font-size:13.5px}
+.bv-logo{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff;background:linear-gradient(135deg,#0F766E,#0EA5E9)}
+.bv-pasos{margin:14px 0 0;padding-left:20px;display:grid;gap:8px;font-size:14px;line-height:1.45}
+.bv-pasos b{color:var(--text)}
+.bv-nota{margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+.acerca-h{display:flex;gap:12px;align-items:center;margin:0 0 12px}
+.acerca-h b{display:block;font-size:16px}
+.acerca-h span:not(.bv-logo){font-size:12.5px;color:var(--muted)}
+.acerca-t{margin:6px 0 8px;font-size:14px}
+.guia{margin:0 0 14px;display:grid;gap:4px}
+.guia dt{font-weight:800;font-size:13.5px;margin-top:8px}
+.guia dd{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.btn.block svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;margin-right:6px}
+.sim-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.sim-grid>div{padding:10px 12px;border-radius:12px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px}
+.sim-grid span{font-size:12px;color:var(--muted);font-weight:700}
+.sim-grid b{font-size:18px;font-weight:800}
+.sim-grid b.pos{color:var(--pos)} .sim-grid b.neg{color:var(--neg)}
+.sim-grid small{font-size:11.5px;color:var(--muted)}
+.sim-dif{margin:10px 2px 0;font-size:13.5px}
+.sim-err{margin:4px 2px 0;font-size:13px;font-weight:600;color:var(--neg)}
+#informe{display:none}
+@media print{
+  html,body{background:#fff !important}
+  body>*:not(#informe){display:none !important}
+  #informe{display:block !important;color:#000;background:#fff;font:12px/1.4 Manrope,system-ui,sans-serif;padding:0}
+  #informe h1{font-size:20px;margin:0}
+  #informe h2{font-size:14px;margin:18px 0 6px}
+  #informe .inf-sub{color:#555;margin:2px 0 12px}
+  #informe .inf-res{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  #informe .inf-res div{border:1px solid #ccc;border-radius:8px;padding:8px}
+  #informe .inf-res span{display:block;color:#555;font-size:11px}
+  #informe .inf-res b{font-size:15px}
+  #informe .inf-res small{display:block;color:#555;font-size:10px}
+  #informe table{width:100%;border-collapse:collapse}
+  #informe th,#informe td{text-align:left;border-bottom:1px solid #ddd;padding:4px 6px}
+  #informe th{font-size:11px;color:#555}
+  #informe tr{break-inside:avoid}
+}
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
 </style>
 </head>
@@ -457,6 +504,7 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
     </div>
     <button class="btn hide-sm" data-act="cerrar-mes">Cerrar mes</button>
+    <button class="icon-btn" data-act="privado" id="btn-privado" aria-pressed="false" aria-label="Ocultar montos" title="Ocultar montos"></button>
     <button class="icon-btn" data-act="menu" aria-label="Menú"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
   </div>
 </header>
@@ -468,8 +516,21 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '2.12';
+const VERSION = '3.0';
 const CHANGELOG = [
+  {v:'3.0', fecha:'28 nov 2026', items:[
+    'Nuevo: «Ocultar montos» (el ojo de arriba, o desde Opciones) para usar la app en público: todas las cifras se ven como «$ •••». Se recuerda hasta que lo vuelvas a tocar.',
+    '«Informe del mes»: una hoja prolija con el resumen, los ingresos, los gastos fijos (con fecha de pago), los movimientos y el presupuesto, lista para imprimir o guardar como PDF.',
+    '«¿Y si…?»: simulá un aumento de ingresos, un gasto nuevo por mes o un recorte de los gastos variables y mirá cómo cambia el ahorro del mes y del año. No cambia tus datos.',
+    '«Acerca de»: versión, autor y una guía rápida de cada pantalla.',
+    'Para quien la usa por primera vez, una bienvenida en el Resumen con los primeros pasos.'
+  ]},
+  {v:'2.13', fecha:'28 nov 2026', items:[
+    'Nuevo: al tildar un gasto fijo como pagado se guarda la fecha. La ves en la fila («✓ 12/11») y la podés corregir en la hoja del gasto.',
+    '«Ajustar estimados»: subí (o bajá) todos los estimados un porcentaje que elegís vos, o solo los de una categoría, con vista previa y Deshacer. Está en Gastos fijos y en Opciones.',
+    'Estimado sugerido: cuando cerrás meses, la app guarda lo que pagaste de verdad en cada gasto; en la hoja del gasto te propone el promedio de los últimos 3 meses con un botón «Usar».',
+    'Alerta de aumento: si este mes un gasto vino 10 % o más caro que el mes pasado, la fila lo marca («▲ 35 % vs oct») y te avisa al guardarlo.'
+  ]},
   {v:'2.12', fecha:'28 nov 2026', items:[
     'Nuevo: botón «+» flotante para registrar un gasto desde cualquier pestaña, sin ir a Movimientos.',
     'Buscador y filtro por categoría en la lista de movimientos, con el total de lo que encontrás.',
@@ -602,8 +663,11 @@ const CHANGELOG = [
 /* ---------- Utilidades ---------- */
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const fmt = new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0});
-const money = n => fmt.format(Math.round(Number(n)||0));
-const compact = n => { n=Number(n)||0; const a=Math.abs(n);
+const PRIV = {on:false}; // v3.0: «Ocultar montos»
+const OCULTO = '$ •••';
+const moneyReal = n => fmt.format(Math.round(Number(n)||0));
+const money = n => PRIV.on ? OCULTO : moneyReal(n);
+const compact = n => { if(PRIV.on) return OCULTO; n=Number(n)||0; const a=Math.abs(n);
   if(a>=1e6) return '$'+(n/1e6).toLocaleString('es-AR',{maximumFractionDigits:1})+'M';
   if(a>=1e3) return '$'+Math.round(n/1e3)+'k'; return '$'+Math.round(n); };
 const numStr = n => (n===''||n==null) ? '' : Number(n).toLocaleString('es-AR',{maximumFractionDigits:2});
@@ -810,7 +874,7 @@ async function storeSetMany(entries){
 }
 
 let config, current, hist;
-const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
+const ui = {tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, bienvenida:false, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
 
 /* ---------- Aviso de respaldo (v1.4) ----------
    Vive en meta.respaldo = {ultimo: ms|null, base: ms, pospuesto: ms|null}. No es parte de los datos
@@ -916,6 +980,9 @@ async function load(){
   if(meta.aviso && typeof meta.aviso==='object' && AVISO_DIAS_OPC.includes(Number(meta.aviso.dias))) ui.avisoDias=Number(meta.aviso.dias);
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
   if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
+  PRIV.on = meta.privado===true;
+  ui.bienvenida = meta.bienvenida===undefined ? !hadData : meta.bienvenida==='pendiente';
+  if(meta.bienvenida===undefined) meta.bienvenida = hadData ? 'vista' : 'pendiente';
   if(Array.isArray(meta.movRec)) ui.movRec=meta.movRec.filter(o=>o && typeof o.d==='string' && o.d.trim()).slice(0,MOVREC_MAX);
   if(meta.notif && typeof meta.notif==='object'){ ui.notif.activo=!!meta.notif.activo; ui.notif.ultimo=typeof meta.notif.ultimo==='string'?meta.notif.ultimo:null; }
   await storeSet('meta', JSON.stringify({...meta, schemaVersion:SCHEMA_VERSION, appVersion:VERSION, respaldo:rsp}));
@@ -987,6 +1054,11 @@ const IC = {
   plus:'<path d="M12 5v14M5 12h14"/>',
   repeat:'<path d="M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff:'<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0112 6c6 0 9.5 6 9.5 6a17 17 0 01-3.2 3.9M6.6 6.7C3.9 8.4 2.5 12 2.5 12S6 18 12 18c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 004.2 4.2"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  print:'<path d="M7 9V3h10v6M7 17H4v-7a1 1 0 011-1h14a1 1 0 011 1v7h-3M7 14h10v7H7z"/>',
+  wand:'<path d="M4 20L16 8M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 11l.7 1.3L21 13l-1.3.7L19 15l-.7-1.3L17 13l1.3-.7z"/>',
   install:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/>',
   sort:'<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h7M14 11h5M14 16h3"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -1027,6 +1099,22 @@ function nav(){
   const tabs=[['resumen','Resumen'],['fijos','Gastos fijos'],['movimientos','Movimientos'],['historial','Historial']];
   return `<nav class="nav" aria-label="Secciones">${tabs.map(([k,l])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-tab="${k}"${ui.tab===k?' aria-current="page"':''}>${svg(k)}<span>${l}</span></button>`).join('')}</nav>`;
 }
+/* ---------- Gastos fijos: fecha de pago, sugerido y aumentos (v2.13) ----------
+   current.gastos[id].fechaPago ('AAAA-MM-DD', opcional; se pone al marcar pagado y se borra al destildar).
+   Al cerrar el mes, hist[].detalle.reales = {id: monto real cargado} (solo los que tenían real). Sin cambio de
+   esquema: son campos opcionales nuevos. */
+function marcarPago(st, pagado){ if(!st) return; st.pagado=!!pagado; if(pagado){ if(!st.fechaPago) st.fechaPago=todayISO(); } else delete st.fechaPago; }
+const fechaCorta = iso => { const p=String(iso||'').split('-'); return p.length===3 ? `${+p[2]}/${+p[1]}` : ''; };
+function realesPrevios(id, n=3){ const out=[]; for(const h of hist){ const r=h?.detalle?.reales; if(r && r[id]!=null && Number(r[id])>0){ out.push({mes:h.mesLabel, v:Number(r[id])}); if(out.length>=n) break; } } return out; }
+function estimadoSugerido(id){ const l=realesPrevios(id,3); if(!l.length) return null; return {n:l.length, v:Math.round(l.reduce((a,o)=>a+o.v,0)/l.length), meses:l.map(o=>o.mes)}; }
+const AUMENTO_MIN = 10; // % desde el que se marca un aumento
+function aumentoDe(x, real){
+  const r = real===undefined ? current.gastos[x.id]?.real : real; if(r==='' || r==null) return null;
+  const h=hist[0], prev=h?.detalle?.reales?.[x.id]; if(!(Number(prev)>0)) return null;
+  const pct=(Number(r)-Number(prev))/Number(prev)*100; if(pct<AUMENTO_MIN) return null;
+  const [pm]=parseMes(h.mesLabel);
+  return {pct:Math.round(pct), prev:Number(prev), mes: pm>=0 ? MESES[pm].slice(0,3).toLowerCase() : h.mesLabel};
+}
 function gastoRow(x){
   const s=current.gastos[x.id], v=eff(s.real,x.estimado);
   let sub = 'Estimado';
@@ -1038,7 +1126,7 @@ function gastoRow(x){
     <button class="check" data-act="toggle-gasto" data-id="${x.id}" aria-pressed="${!!s.pagado}" aria-label="${esc(x.nombre)}: pagado">${svg('check')}</button>
     <div class="row-main" data-act="edit-gasto" data-id="${x.id}" role="button" tabindex="0" aria-label="Editar ${esc(x.nombre)}, ${money(v)}${s.pagado?', pagado':''}">
       <div class="row-title">${esc(x.nombre)}</div>
-      <div class="row-meta">${chip(x.categoria)}${venceTag(x,s)}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
+      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
     </div>
     <div class="row-amt" data-act="edit-gasto" data-id="${x.id}" aria-hidden="true"><div class="amt">${money(v)}</div><div class="amt-sub">${sub}</div></div>
   </div>`;
@@ -1343,7 +1431,7 @@ function ritmoCard(t){
   const restantes=e.N-e.dia+(e.actual?1:0), prom=e.dia? t.variables/e.dia : 0;
   const proyVar=e.actual ? prom*e.N : t.variables, proyAhorro=t.ingresos-t.fijos-proyVar, libre=t.ingresos-t.gastos;
   const porDia = restantes>0 ? libre/restantes : 0;
-  return `<div class="card ritmo" data-key="ritmo"><div class="card-h"><div><h2>Ritmo del mes</h2><div class="sub">${e.actual?`Día ${e.dia} de ${e.N}`:'Mes terminado'}</div></div></div>
+  return `<div class="card ritmo" data-key="ritmo"><div class="card-h"><div><h2>Ritmo del mes</h2><div class="sub">${e.actual?`Día ${e.dia} de ${e.N}`:'Mes terminado'}</div></div><button class="link" data-act="simular">¿Y si…?</button></div>
     <div class="ritmo-grid">
       ${e.actual?`<div class="rt"><span>Disponible por día</span><b class="${porDia<0?'neg':''}">${porDia<0?'−'+money(-porDia):money(porDia)}</b><small>${porDia<0?'ya gastaste más que lo que entra':`para los ${restantes} ${restantes===1?'día que queda':'días que quedan'}`}</small></div>`:''}
       <div class="rt"><span>Gasto variable por día</span><b>${money(prom)}</b><small>promedio en ${e.dia} ${e.dia===1?'día':'días'}</small></div>
@@ -1379,7 +1467,7 @@ function compCard(t){
 function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
-  return `${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="grid">
+  return `${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="grid">
     <div class="card"><div class="card-h"><h2>¿En qué se va la plata?</h2><span class="sub">${esc(current.mesLabel)}</span></div>${donut(t)}</div>
     <div class="card"><div class="card-h"><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div>
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
@@ -1472,7 +1560,7 @@ function ordenarGastos(lista, modo=ui.orden, fuera=false){
 }
 function ordenBar(){
   return `<div class="orden-bar" data-key="orden-bar"><button class="orden-btn" data-act="orden" aria-haspopup="dialog" aria-label="Orden de la lista: ${ORDENES[ui.orden]}. Cambiar">${svg('sort')}<span>Orden: <b>${ORDENES[ui.orden]}</b></span></button>
-    <button class="link" data-act="reordenar">Reordenar</button></div>`;
+    <span class="orden-links"><button class="link" data-act="ajuste">Ajustar %</button><button class="link" data-act="reordenar">Reordenar</button></span></div>`;
 }
 function viewReordenar(){
   const l=config.gastos, n=l.length;
@@ -1684,6 +1772,10 @@ function render(){
   if(ui.novedad && !dot) mb.insertAdjacentHTML('beforeend','<span class="dot" aria-hidden="true"></span>');
   if(!ui.novedad && dot) dot.remove();
   mb.setAttribute('aria-label', ui.novedad?'Menú (hay novedades)':'Menú');
+  const bp=document.getElementById('btn-privado');
+  if(bp){ const k=PRIV.on?'on':'off'; if(bp.dataset.k!==k){ bp.dataset.k=k; bp.innerHTML=svg(PRIV.on?'eyeoff':'eye'); }
+    bp.setAttribute('aria-pressed', String(PRIV.on)); const l=PRIV.on?'Mostrar montos':'Ocultar montos'; bp.setAttribute('aria-label', l); bp.title=l; }
+  document.documentElement.classList.toggle('privado', PRIV.on);
   const views={resumen:viewResumen,fijos:viewFijos,movimientos:viewMov,historial:viewHist};
   const app=document.getElementById('app'), nuevo=document.createElement('main');
   nuevo.innerHTML = hero(t) + nav() + views[ui.tab](t) +
@@ -1879,9 +1971,12 @@ function sheetGasto(id){
     if(frecuencia!=='mensual' && !(mpv>=0 && mpv<=11)) errores.mesPago='Elegí un mes en que se paga';
     if(!validarForm(form, errores, avisos)) return false;
     const data={nombre, categoria:fd.get('categoria'), estimado:Number(est||0), vence, frecuencia, mesPago:frecuencia==='mensual'?null:mpv, debito:fd.get('debito')==='on', nota:fd.get('nota').trim()};
-    if(id){ Object.assign(x,data); current.gastos[id].real=real; }
+    const fp=String(fd.get('fechaPago')||'');
+    if(id){ Object.assign(x,data); current.gastos[id].real=real; if(current.gastos[id].pagado){ if(/^\d{4}-\d{2}-\d{2}$/.test(fp)) current.gastos[id].fechaPago=fp; } }
     else { const nid=uid(); config.gastos.push({id:nid,...data}); current.gastos[nid]={real,pagado:false}; }
-    await saveAll(); render(); toast(id?'Cambios guardados':'Gasto agregado');
+    await saveAll(); render();
+    const au = id ? aumentoDe(x, real) : null;
+    toast(au ? `${x.nombre} subió ${au.pct} % respecto de ${au.mes} (${money(au.prev)})` : (id?'Cambios guardados':'Gasto agregado'));
   }});
   openSheet({title:id?'Editar gasto fijo':'Nuevo gasto fijo', actions, body:`<div class="fields">
     <div class="field full"><label>Nombre</label><input class="inp" name="nombre" value="${esc(x.nombre)}" placeholder="Ej: Prepaga" maxlength="60" autocomplete="off"></div>
@@ -1891,16 +1986,54 @@ function sheetGasto(id){
     <div class="field" id="f-mespago" ${fr==='mensual'?'hidden':''}><label>Se paga en</label><select class="inp" name="mesPago">${MESES.map((n,i)=>`<option value="${i}" ${i===mp?'selected':''}>${n}</option>`).join('')}</select></div>
     <p class="frec-hint" id="frec-hint" aria-live="polite"></p>
     <div class="field"><label id="lbl-est">Estimado mensual</label><input class="inp money" name="estimado" inputmode="decimal" value="${numStr(x.estimado)}" placeholder="$ 0"></div>
+    ${(sg=>sg?`<div class="sug" id="est-sug"><span>Promedio real de ${sg.n===1?'el último mes':`los últimos ${sg.n} meses`}: <b>${money(sg.v)}</b></span><button type="button" class="link" id="usar-sug" data-v="${sg.v}">Usar</button></div>`:'')(id?estimadoSugerido(id):null)}
     <div class="field" id="f-real"><label>Real este mes</label><input class="inp money" name="real" inputmode="decimal" value="${numStr(s.real)}" placeholder="${numStr(x.estimado)||'$ 0'}"></div>
+    <p class="aum-hint" id="aum-hint" aria-live="polite"></p>
+    ${id && s.pagado ? `<div class="field"><label>Pagado el</label><input class="inp" type="date" name="fechaPago" value="${esc(s.fechaPago||'')}"></div>` : ''}
     <label class="chk-line"><input type="checkbox" name="debito" ${x.debito===true?'checked':''}><span><b>Débito automático</b><span>Cuando pase el día de vencimiento, la app te pregunta si se debitó y, si confirmás, lo marca como pagado.</span></span></label>
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota)}" placeholder="Opcional"></div>
   </div>
   <div class="gcal" id="gcal"><a class="btn ghost btn-gcal" target="_blank" rel="noopener" hidden>${svg('cal')}<span>Agregar a Google Calendar</span></a><p></p></div>`});
   const f=sheetActual?.form;
-  if(f){ const upd=()=>{ frecBloque(f); gcalBloque(f,id); }; upd(); f.addEventListener('input',upd); f.addEventListener('change',upd); }
+  if(f){ const upd=()=>{ frecBloque(f); gcalBloque(f,id); aumBloque(f,x,id); }; upd(); f.addEventListener('input',upd); f.addEventListener('change',upd);
+    const us=f.querySelector('#usar-sug'); if(us) us.onclick=()=>{ const i=f.querySelector('[name=estimado]'); i.value=numStr(Number(us.dataset.v)); i.dispatchEvent(new Event('input',{bubbles:true})); i.focus(); }; }
 }
 /* Frecuencia en la hoja del gasto (v2.6): muestra «Se paga en» si no es mensual, explica los meses y el próximo pago,
    y oculta «Real este mes» si este mes no toca. */
+function aumBloque(form, x, id){
+  const h=form.querySelector('#aum-hint'); if(!h) return;
+  const r=leerMonto(form.querySelector('[name=real]')?.value||''), au = (id && !r.error && r.n!=='') ? aumentoDe(x, r.n) : null;
+  h.textContent = au ? `▲ ${au.pct} % más que en ${au.mes} (${money(au.prev)}).` : '';
+}
+/* Ajuste de estimados en bloque (v2.13): el porcentaje lo elige el usuario (no se inventan índices). */
+function ajusteLista(catK){ return config.gastos.filter(x=>!catK || x.categoria===catK); }
+const ajustar = (v, pct, redondeo) => { const n=Number(v)*(1+pct/100); return redondeo ? Math.round(n/100)*100 : Math.round(n); };
+function ajustePrevia(form){
+  const out=form.querySelector('#aj-prev'); if(!out) return;
+  const r=leerPct(form.querySelector('[name=pct]').value), catK=form.querySelector('[name=cat]').value, red=form.querySelector('[name=redondeo]').checked, l=ajusteLista(catK);
+  if(!l.length){ out.innerHTML='No hay gastos fijos en esa categoría.'; return; }
+  const antes=l.reduce((a,x)=>a+(Number(x.estimado)||0),0);
+  if(r.error || r.n===''){ out.innerHTML=`${l.length} ${l.length===1?'gasto':'gastos'} · estimado total ${money(antes)}`; return; }
+  const desp=l.reduce((a,x)=>a+ajustar(x.estimado,r.n,red),0);
+  out.innerHTML=`${l.length} ${l.length===1?'gasto':'gastos'}: <b>${money(antes)}</b> → <b>${money(desp)}</b> por mes (${desp>=antes?'+':'−'}${money(Math.abs(desp-antes))})<ul>${l.slice(0,4).map(x=>`<li>${esc(x.nombre)}: ${money(x.estimado)} → ${money(ajustar(x.estimado,r.n,red))}</li>`).join('')}${l.length>4?`<li>y ${l.length-4} más</li>`:''}</ul>`;
+}
+function leerPct(t){ t=String(t||'').trim().replace('%','').trim(); if(!t) return {n:''}; const neg=t.startsWith('-')||t.startsWith('−'); const r=leerMonto(t.replace(/^[-−]/,'')); if(r.error) return {error:'Escribí un número, por ejemplo 5 o 4,5'}; const n=(neg?-1:1)*r.n; if(n===0) return {error:'Escribí un porcentaje distinto de 0'}; if(n<-50 || n>100) return {error:'Usá un valor entre −50 % y 100 %'}; return {n}; }
+function sheetAjuste(){
+  if(!config.gastos.length){ toast('Primero agregá algún gasto fijo'); return; }
+  const cats=[...new Set(config.gastos.map(x=>x.categoria))];
+  openSheet({title:'Ajustar estimados', body:`<p class="sheet-note">Para actualizar todos los estimados de una vez (por ejemplo, por inflación). Elegí vos el porcentaje: la app no usa índices propios. Los montos reales de este mes no cambian.</p>
+    <div class="fields"><div class="field"><label>Porcentaje</label><input class="inp" name="pct" inputmode="decimal" placeholder="Ej: 5 o 4,5" autocomplete="off"></div>
+    <div class="field"><label>Qué gastos</label><select class="inp" name="cat"><option value="">Todos</option>${cats.map(k=>`<option value="${k}">${cat(k).label}</option>`).join('')}</select></div>
+    <label class="chk-line"><input type="checkbox" name="redondeo" checked><span><b>Redondear a $ 100</b><span>Así quedan montos más prolijos.</span></span></label></div>
+    <div class="ant-prev" id="aj-prev" aria-live="polite"></div>`,
+    actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Aplicar',primary:true,fn:async(form,fd)=>{
+      const r=leerPct(fd.get('pct')); if(!validarForm(form, r.error?{pct:r.error}:(r.n===''?{pct:'Escribí el porcentaje'}:{}))) return false;
+      const catK=String(fd.get('cat')||''), red=fd.get('redondeo')==='on', l=ajusteLista(catK), cfg=config, antes=new Map(l.map(x=>[x, x.estimado]));
+      l.forEach(x=>{ x.estimado=ajustar(x.estimado, r.n, red); }); await saveAll(); render();
+      toast(`${l.length} ${l.length===1?'estimado ajustado':'estimados ajustados'} ${r.n>0?'+':''}${numStr(r.n)} %`, async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } antes.forEach((v,x)=>{ x.estimado=v; }); await saveAll(); render(); });
+    }}]});
+  const f=sheetActual?.form; if(f){ ajustePrevia(f); f.addEventListener('input',()=>ajustePrevia(f)); f.addEventListener('change',()=>ajustePrevia(f)); }
+}
 function frecDesdeForm(form){
   const fr=form.querySelector('[name=frecuencia]')?.value||'mensual';
   return {frecuencia:FRECS[fr]?fr:'mensual', mesPago:fr==='mensual'?null:Number(form.querySelector('[name=mesPago]')?.value)};
@@ -1963,7 +2096,8 @@ function sheetCerrar(){
     <p style="color:var(--muted);font-size:13.5px;margin:14px 0 0">Se guarda en el historial y se abre <b style="color:var(--text)">${next}</b> con los mismos ítems fijos, sin montos reales ni movimientos.</p>`,
     actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Cerrar mes',primary:true,fn:async()=>{
       hist.unshift({mesLabel:current.mesLabel, ingresos:t.ingresos, gastos:t.gastos, ahorro:t.ahorro, guardado:new Date().toISOString(),
-        detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos}});
+        detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
+          reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       current=newMonth(config,next); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`);
     }}]});
 }
@@ -1982,9 +2116,9 @@ function gcalURL({nombre, dia, monto, estimado=false, categoria='otros', nota=''
   if(!(d>=1)) return '';
   const dd=Math.min(d, diasDelMes(m,y)), p2=n=>String(n).padStart(2,'0');
   const f=x=>{ const t=new Date(y,m,x); return `${t.getFullYear()}${p2(t.getMonth()+1)}${p2(t.getDate())}`; };
-  const det=[`Monto: ${money(monto)}${estimado?' (estimado)':''}`, 'Categoría: '+cat(categoria).label,
+  const det=[`Monto: ${moneyReal(monto)}${estimado?' (estimado)':''}`, 'Categoría: '+cat(categoria).label,
     pagado?'Estado: pagado':'Estado: sin pagar', nota?'Nota: '+nota:'', 'Desde Control Mensual'].filter(Boolean).join('\n');
-  const q=[['action','TEMPLATE'],['text',`Vence ${nombre||'gasto'} · ${money(monto)}`],['dates',f(dd)+'/'+f(dd+1)],['details',det]];
+  const q=[['action','TEMPLATE'],['text',`Vence ${nombre||'gasto'} · ${moneyReal(monto)}`],['dates',f(dd)+'/'+f(dd+1)],['details',det]];
   return GCAL_BASE+'?'+q.map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
 }
 function gcalDesdeForm(form, id){
@@ -2038,13 +2172,13 @@ function armarICS({alarma='1d', todos=false}={}, ahora=new Date()){
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Control Mensual//Vencimientos '+VERSION+'//ES','CALSCALE:GREGORIAN','METHOD:PUBLISH',
     'X-WR-CALNAME:'+icsEsc('Vencimientos · '+MESES[m]+' '+y)];
   items.forEach(({x,dia,pagado,monto})=>{
-    const desc=[`Monto: ${money(monto)}`+(current.gastos[x.id]?.real!==''&&current.gastos[x.id]?.real!=null?'':' (estimado)'),
+    const desc=[`Monto: ${moneyReal(monto)}`+(current.gastos[x.id]?.real!==''&&current.gastos[x.id]?.real!=null?'':' (estimado)'),
       'Categoría: '+cat(x.categoria).label, pagado?'Estado: pagado':'Estado: sin pagar', x.nota?'Nota: '+x.nota:'', 'Desde Control Mensual'].filter(Boolean).join('\n');
     L.push('BEGIN:VEVENT', `UID:cm-${x.id}-${y}${p2(m+1)}@control-mensual`, 'DTSTAMP:'+stamp,
       'DTSTART;VALUE=DATE:'+fecha(dia), 'DTEND;VALUE=DATE:'+fecha(dia+1),
-      'SUMMARY:'+icsEsc(`${pagado?'✓ ':''}Vence ${x.nombre} · ${money(monto)}`), 'DESCRIPTION:'+icsEsc(desc),
+      'SUMMARY:'+icsEsc(`${pagado?'✓ ':''}Vence ${x.nombre} · ${moneyReal(monto)}`), 'DESCRIPTION:'+icsEsc(desc),
       'CATEGORIES:'+icsEsc(cat(x.categoria).label), 'TRANSP:TRANSPARENT');
-    if(trig && !pagado) L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(`Vence ${x.nombre} (${money(monto)})`),'TRIGGER:'+trig,'END:VALARM');
+    if(trig && !pagado) L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(`Vence ${x.nombre} (${moneyReal(monto)})`),'TRIGGER:'+trig,'END:VALARM');
     L.push('END:VEVENT');
   });
   L.push('END:VCALENDAR');
@@ -2092,6 +2226,11 @@ const MENU = {
   ics(){ sheetICS(); },
   notif(){ sheetNotif(); },
   anticipo(){ sheetAnticipo(); },
+  privado(){ alternarPrivado(); },
+  informe(){ sheetInforme(); },
+  simular(){ sheetSimular(); },
+  acerca(){ sheetAcerca(); },
+  ajuste(){ ui.tab='fijos'; ui.vistaFijos='lista'; ui.reordenar=false; render(); sheetAjuste(); },
   presupuesto(){ ui.tab='resumen'; render(); sheetPresupuesto(); },
   orden(){ ui.tab='fijos'; ui.vistaFijos='lista'; ui.reordenar=false; render(); sheetOrden(); },
   pegar(){ sheetPegar(); },
@@ -2194,9 +2333,14 @@ function sheetMenu(){
     it('notif','bell','Avisos del navegador',esc(notifEstadoTxt()))+
     it('anticipo','clock','Anticipación del aviso',`Te avisa ${diasTxt(avisoDias())} antes del vencimiento`)+
     it('presupuesto','target','Presupuesto por categoría',Object.keys(config.presupuestos||{}).length?`${Object.keys(config.presupuestos).length} con tope`:'Sin topes todavía')+
+    it('ajuste','pace','Ajustar estimados','Subirlos o bajarlos un % en bloque')+
     it('orden','sort','Ordenar gastos fijos',`Orden: ${ORDENES[ui.orden].toLowerCase()}`)+
+    it('privado',PRIV.on?'eye':'eyeoff',PRIV.on?'Mostrar montos':'Ocultar montos',PRIV.on?'Ahora están ocultos':'Para usar la app en público')+
+    it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
+    it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
     it('reset','reset','Reiniciar mes actual','Vaciar montos reales y movimientos')+
+    it('acerca','info','Acerca de','Versión, autor y guía de uso')+
     it('novedades','spark','Novedades'+(ui.novedad?'<span class="badge-new">NUEVO</span>':''),'Qué cambió en la versión '+VERSION)+
     `<p style="font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;margin:14px 4px 0">${svg('lock','').replace('<svg','<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"')} Tus datos se guardan solo en este dispositivo. Descargá un respaldo de vez en cuando.</p>
     <p class="store-status" style="font-size:12px;color:var(--muted);margin:6px 4px 0">${store.modo==='doble'?'✓ Doble copia activa en este navegador (base interna + almacenamiento local).':(typeof window.storage!=='undefined'?'Guardado en el almacenamiento de la app.':'Copia única en el almacenamiento local: este navegador no permite la base interna.')}</p>
@@ -2252,6 +2396,101 @@ function sheetInstalar(){
   if(b) b.onclick=async()=>{ const ok=await copiarTexto(APP_URL, f.querySelector('#inst-ta')); f.querySelector('.inst-msg').textContent = ok ? 'Dirección copiada: pegala en el navegador.' : 'No se pudo copiar: mantené apretada la dirección para copiarla.'; };
 }
 
+/* ---------- Experiencia (v3.0) ----------
+   Ocultar montos: PRIV.on (meta.privado). money()/compact() devuelven «$ •••»; lo que sale de la app (.ics,
+   Google Calendar, CSV, respaldo, informe) usa moneyReal. Bienvenida: meta.bienvenida = 'pendiente' | 'vista'
+   (instalaciones nuevas: pendiente). Informe: se arma en #informe y se usa window.print() (@media print). */
+async function alternarPrivado(){
+  PRIV.on=!PRIV.on; try{ await metaPatch(mt=>{ mt.privado=PRIV.on; }); }catch(e){}
+  render(); toast(PRIV.on?'Montos ocultos':'Montos visibles');
+}
+function bienvenidaCard(){
+  if(!ui.bienvenida) return '';
+  return `<div class="card bienvenida" id="bienvenida" data-key="bienvenida">
+    <div class="bv-h"><span class="bv-logo" aria-hidden="true">$</span><div><h2>¡Hola! Esto es Control Mensual</h2><p>Tu mes en un solo lugar: lo que entra, lo que pagás y lo que te queda.</p></div></div>
+    <ol class="bv-pasos">
+      <li><b>Revisá tus gastos fijos.</b> Los que ves son de ejemplo: tocá cada uno para cambiar el nombre, el monto y el día de vencimiento, o borralo.</li>
+      <li><b>Cargá tus ingresos.</b> Abajo, en «Ingresos», poné cuánto esperás cobrar este mes.</li>
+      <li><b>Registrá lo que gastás.</b> Con el botón «+» anotás el súper, la nafta o lo que sea, desde cualquier pantalla.</li>
+      <li><b>Tildá lo que pagás</b> y al terminar el mes tocá «Cerrar mes»: queda en el historial y arranca el siguiente.</li>
+    </ol>
+    <p class="bv-nota">Tus datos quedan solo en este dispositivo. Descargá un respaldo de vez en cuando desde Opciones (⋮).</p>
+    <div class="nudge-act"><button class="btn" data-act="bv-ok">Entendido, empezar</button><button class="btn ghost" data-act="bv-guia">Ver la guía completa</button></div>
+  </div>`;
+}
+async function cerrarBienvenida(){ ui.bienvenida=false; try{ await metaPatch(mt=>{ mt.bienvenida='vista'; }); }catch(e){} render(); }
+const GUIA = [
+  ['Resumen','El ahorro proyectado, en qué se va la plata, los gastos fijos del mes para tildar, el ritmo de gasto, el presupuesto, lo que más pesa y la comparación con el mes anterior. Arriba aparecen los avisos: vencimientos, débitos a confirmar, presupuesto y cierre de mes.'],
+  ['Gastos fijos','Lo que pagás todos los meses (o cada tanto: bimestral, anual…). Tildá lo pagado, tocá un gasto para cargar el monto real, el día de vencimiento o el débito automático. Tenés lista o calendario, orden, «Ajustar %» y provisión para los no mensuales.'],
+  ['Movimientos','Los gastos variables del mes (súper, nafta, salidas). Los frecuentes aparecen como atajos. Podés buscar, filtrar por categoría y repetir uno con un toque.'],
+  ['Historial','Cada mes que cerrás, con su ahorro y el detalle por categoría, y un gráfico de evolución.'],
+  ['Respaldo','Tus datos viven en este navegador. Descargá un respaldo (o copialo como texto) y guardalo: con eso los recuperás en otro equipo.'],
+  ['Instalar','Desde Opciones › «Instalar app» la tenés con su ícono, como cualquier aplicación.']
+];
+function sheetAcerca(){
+  openSheet({title:'Acerca de', body:`<div class="acerca-h"><span class="bv-logo" aria-hidden="true">$</span><div><b>Control Mensual</b><span>Versión ${VERSION} · datos esquema ${SCHEMA_VERSION}</span></div></div>
+    <p class="sheet-note">App personal de gastos e ingresos del hogar y del consultorio, hecha para <b style="color:var(--text)">Gonzalo Gabriel Pereira</b>. Funciona sin internet y sin cuentas: los datos quedan solo en este dispositivo.</p>
+    <h4 class="acerca-t">Guía rápida</h4>
+    <dl class="guia">${GUIA.map(([t,d])=>`<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>
+    <button type="button" class="btn ghost block" data-run="novedades">${svg('spark')} Ver novedades</button>`,
+    actions:[{label:'Listo',primary:true,fn:()=>{}}]});
+}
+/* Simulador «¿y si…?»: solo cuenta, no guarda nada. */
+function simular({ing=0, nuevo=0, recorte=0}, t=totals()){
+  const ingresos=t.ingresos*(1+ing/100), variables=t.variables*(1-recorte/100), gastos=t.fijos+variables+nuevo, ahorro=ingresos-gastos;
+  return {ingresos, gastos, ahorro, tasa: ingresos? ahorro/ingresos : 0, dif: ahorro-t.ahorro};
+}
+function simLeer(form){
+  const g=(n,min,max)=>{ const v=String(form.querySelector(`[name=${n}]`).value||'').trim(); if(!v || /^[-−]?0+([.,]0+)?$/.test(v)) return {n:0}; const r=leerPct(v); if(r.error) return {error:r.error}; if(r.n<min||r.n>max) return {error:`Usá un valor entre ${min} % y ${max} %`}; return {n:r.n}; };
+  const ing=g('ing',-50,100), rec=g('recorte',0,100), nv=leerMonto(form.querySelector('[name=nuevo]').value||'');
+  return {ing, rec, nv:{n:nv.error?0:(nv.n||0), error:nv.error}};
+}
+function simPrevia(form){
+  const out=form.querySelector('#sim-res'); if(!out) return;
+  const {ing,rec,nv}=simLeer(form), t=totals();
+  const err=[ing.error&&'ingresos: '+ing.error, rec.error&&'recorte: '+rec.error, nv.error&&'gasto nuevo: '+nv.error].filter(Boolean);
+  if(err.length){ out.innerHTML=`<p class="sim-err">Revisá ${esc(err.join('; '))}.</p>`; return; }
+  const r=simular({ing:ing.n, nuevo:nv.n, recorte:rec.n}, t), neg=v=>v<0?'−'+money(-v):money(v);
+  out.innerHTML=`<div class="sim-grid"><div><span>Ahorro hoy</span><b>${neg(t.ahorro)}</b><small>${(t.tasa*100).toFixed(1)} % de los ingresos</small></div>
+    <div><span>Ahorro con el cambio</span><b class="${r.ahorro<0?'neg':'pos'}">${neg(r.ahorro)}</b><small>${(r.tasa*100).toFixed(1)} % de los ingresos</small></div></div>
+    <p class="sim-dif">${r.dif===0?'Sin cambios todavía: probá con algún valor.':`${r.dif>0?'Ahorrarías':'Ahorrarías'} <b>${money(Math.abs(r.dif))} ${r.dif>0?'más':'menos'}</b> por mes: ${money(Math.abs(r.dif)*12)} ${r.dif>0?'más':'menos'} en un año.`}</p>`;
+}
+function sheetSimular(){
+  openSheet({title:'¿Y si…?', body:`<p class="sheet-note">Probá cambios sobre ${esc(current.mesLabel)} y mirá cómo queda el ahorro. Es solo una cuenta: no cambia tus datos.</p>
+    <div class="fields"><div class="field"><label>Aumento de ingresos (%)</label><input class="inp" name="ing" inputmode="decimal" placeholder="Ej: 10" autocomplete="off"></div>
+    <div class="field"><label>Gasto nuevo por mes ($)</label><input class="inp money" name="nuevo" inputmode="decimal" placeholder="Ej: 50.000" autocomplete="off"></div>
+    <div class="field full"><label>Recorte de gastos variables (%)</label><input class="inp" name="recorte" inputmode="decimal" placeholder="Ej: 20" autocomplete="off"></div></div>
+    <div id="sim-res" aria-live="polite"></div>`,
+    actions:[{label:'Cerrar',primary:true,fn:()=>{}}]});
+  const f=sheetActual?.form; if(f){ simPrevia(f); f.addEventListener('input',()=>simPrevia(f)); }
+}
+/* Informe del mes para imprimir o guardar en PDF. */
+function informeHTML(){
+  const t=totals(), M=moneyReal, row=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
+  const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):'Pendiente']); }).join('');
+  const ings=config.ingresos.map(x=>{ const st=current.ingresos[x.id]; return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
+  const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc), cat(m.categoria).label, M(m.monto)])).join('');
+  const cats=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{ const tope=config.presupuestos?.[k]; return row([cat(k).label, M(v), t.gastos?Math.round(v/t.gastos*100)+' %':'—', tope?`${M(tope)} (${Math.round(v/tope*100)} %)`:'—']); }).join('');
+  return `<h1>Informe de ${esc(current.mesLabel)}</h1><p class="inf-sub">Control Mensual · generado el ${new Date().toLocaleDateString('es-AR')}</p>
+    <div class="inf-res"><div><span>Ingresos</span><b>${M(t.ingresos)}</b></div><div><span>Gastos fijos</span><b>${M(t.fijos)}</b></div><div><span>Gastos variables</span><b>${M(t.variables)}</b></div><div><span>Ahorro</span><b>${M(t.ahorro)}</b><small>${(t.tasa*100).toFixed(1)} % de los ingresos</small></div></div>
+    <h2>Ingresos</h2><table><thead><tr><th>Ingreso</th><th>Estimado</th><th>Real</th><th>Estado</th></tr></thead><tbody>${ings||row(['Sin ingresos','','',''])}</tbody></table>
+    <h2>Gastos fijos (${t.nPag} de ${t.nFijos} pagados)</h2><table><thead><tr><th>Gasto</th><th>Categoría</th><th>Vence</th><th>Estimado</th><th>Real</th><th>Estado</th></tr></thead><tbody>${fijos||row(['Sin gastos fijos','','','','',''])}</tbody></table>
+    <h2>Movimientos (${current.movimientos.length})</h2><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Monto</th></tr></thead><tbody>${movs||row(['—','Sin movimientos','',''])}</tbody></table>
+    <h2>Por categoría</h2><table><thead><tr><th>Categoría</th><th>Gastado</th><th>Del total</th><th>Presupuesto</th></tr></thead><tbody>${cats||row(['Sin gastos','','',''])}</tbody></table>`;
+}
+function imprimirInforme(){
+  let r=document.getElementById('informe'); if(!r){ r=document.createElement('div'); r.id='informe'; r.setAttribute('aria-hidden','true'); document.body.appendChild(r); }
+  r.innerHTML=informeHTML();
+  try{ window.print(); }catch(e){ toast('Este navegador no deja imprimir desde acá'); }
+}
+function sheetInforme(){
+  const t=totals();
+  openSheet({title:'Informe del mes', body:`<p class="sheet-note">Arma una hoja con el resumen de <b style="color:var(--text)">${esc(current.mesLabel)}</b>: ingresos, gastos fijos con su estado, movimientos y gastos por categoría con el presupuesto. En la ventana de impresión elegí «Guardar como PDF» para tener el archivo.</p>
+    <div class="summary-box"><div><span>Ingresos</span><b>${money(t.ingresos)}</b></div><div><span>Gastos</span><b>${money(t.gastos)}</b></div><div><span>Ahorro</span><b>${money(t.ahorro)}</b></div><div><span>Movimientos</span><b>${current.movimientos.length}</b></div></div>
+    ${PRIV.on?'<p class="sheet-note" style="margin-top:10px">Aunque tengas los montos ocultos, el informe sale con las cifras.</p>':''}`,
+    actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Imprimir o guardar PDF',primary:true,fn:()=>{ setTimeout(imprimirInforme, 60); }}]});
+}
+
 /* ---------- Eventos ---------- */
 let toastT, toastUndo=null;
 const UNDO_MS = 6000; // tiempo para tocar «Deshacer»
@@ -2281,6 +2520,11 @@ document.addEventListener('click', async e=>{
     case 'vista': ui.vistaFijos=el.dataset.f; ui.reordenar=false; render(); break;
     case 'orden': sheetOrden(); break;
     case 'presupuesto': sheetPresupuesto(); break;
+    case 'privado': await alternarPrivado(); break;
+    case 'bv-ok': await cerrarBienvenida(); toast('¡A ordenar el mes!'); break;
+    case 'bv-guia': await cerrarBienvenida(); sheetAcerca(); break;
+    case 'simular': sheetSimular(); break;
+    case 'ajuste': sheetAjuste(); break;
     case 'fab': sheetMov(); break;
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
@@ -2301,20 +2545,20 @@ document.addEventListener('click', async e=>{
     case 'ver-cal': ui.tab='fijos'; ui.vistaFijos='cal'; ui.diaCal=null; render(); window.scrollTo({top:0,behavior:'smooth'}); break;
     case 'deb-si': case 'deb-no': { const st=current.gastos[id], cur=current, x=config.gastos.find(g=>g.id===id); if(!st||!x) break;
       const si=el.dataset.act==='deb-si';
-      if(si) st.pagado=true; else st.debNo=true;
+      if(si) marcarPago(st,true); else st.debNo=true;
       await saveAll(); render();
       toast(si ? `${x.nombre}: pagado` : `${x.nombre}: queda como vencido`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; }
-        if(si) st.pagado=false; else delete st.debNo; await saveAll(); render(); });
+        if(si) marcarPago(st,false); else delete st.debNo; await saveAll(); render(); });
       break; }
     case 'deb-todos': { const l=debitosAConfirmar(), cur=current; if(!l.length) break;
-      const sts=l.map(o=>current.gastos[o.x.id]); sts.forEach(st=>{ st.pagado=true; }); await saveAll(); render();
-      toast(`${l.length} débitos marcados como pagados`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; } sts.forEach(st=>{ st.pagado=false; }); await saveAll(); render(); });
+      const sts=l.map(o=>current.gastos[o.x.id]); sts.forEach(st=>marcarPago(st,true)); await saveAll(); render();
+      toast(`${l.length} débitos marcados como pagados`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; } sts.forEach(st=>marcarPago(st,false)); await saveAll(); render(); });
       break; }
     case 'aviso-pagar': { const st=current.gastos[id], cur=current, x=config.gastos.find(g=>g.id===id); if(!st||!x) break;
-      st.pagado=true; await saveAll(); render();
-      toast(`${x.nombre}: pagado`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; } st.pagado=false; await saveAll(); render(); });
+      marcarPago(st,true); await saveAll(); render();
+      toast(`${x.nombre}: pagado`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; } marcarPago(st,false); await saveAll(); render(); });
       break; }
-    case 'toggle-gasto': current.gastos[id].pagado=!current.gastos[id].pagado; await saveAll(); render(); break;
+    case 'toggle-gasto': marcarPago(current.gastos[id], !current.gastos[id].pagado); await saveAll(); render(); break;
     case 'toggle-ingreso': current.ingresos[id].cobrado=!current.ingresos[id].cobrado; await saveAll(); render(); break;
     case 'edit-gasto': sheetGasto(id); break;
     case 'add-gasto': sheetGasto(null); break;

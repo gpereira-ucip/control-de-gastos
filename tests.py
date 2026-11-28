@@ -93,6 +93,15 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     categoría y monto, sugerencias (datalist) y categoría automática; buscador sin acentos, filtro por categoría,
     «Nada coincide» + Limpiar, foco conservado al escribir; «Repetir» con fecha de hoy y Deshacer; contraste AA;
     390 claro y 1280 oscuro
+  - (v2.13) gastos fijos (fecha fija): fecha de pago al tildar (fila «Pagado el d/m», se borra al destildar,
+    editable en la hoja); estimado sugerido con el promedio real de los últimos 3 meses cerrados y «Usar»;
+    alerta de aumento ≥10 % contra el mes pasado (fila, hoja y aviso al guardar); «Ajustar %» en bloque (todos o
+    una categoría, redondeo, vista previa, validación, Deshacer); al cerrar el mes se guardan los reales;
+    contraste AA; 390 claro y 1280 oscuro
+  - (v3.0) experiencia (fecha fija): bienvenida solo en instalaciones nuevas («Entendido» y «Ver la guía», se
+    recuerda); «Ocultar montos» (botón y menú, se recuerda; .ics y Google Calendar siguen con cifras); «Acerca de»;
+    «¿Y si…?» (aumento %, gasto nuevo, recorte %, errores, no toca datos); «Informe del mes» (window.print
+    simulado, contenido, cifras reales aunque estén ocultas, vista de impresión); contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -1784,6 +1793,177 @@ def movimientos(b):
         check(page.locator('#mov-form .atajo').count() == 1 and page.input_value('#mov-buscar') == '', f'{label}: al recargar quedan los atajos y la búsqueda vacía')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def fijos2(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, c, v):
+        return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    gs = [g('ga', 'Luz de prueba', 20000, 'servicios', 20), g('gb', 'Agua de prueba', 9000, 'servicios', 3), g('gc', 'Colegio de prueba', 80000, 'educacion', 25)]
+    def hh(mes, reales): return {'mesLabel': mes, 'ingresos': 900000, 'gastos': 100000, 'ahorro': 800000, 'guardado': '2026-11-01T10:00:00Z', 'detalle': {'porCat': {'servicios': 1}, 'fijos': 1, 'variables': 0, 'pagados': 1, 'items': 1, 'reales': reales}}
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': 27000, 'pagado': False}, 'gb': {'real': 9500, 'pagado': True, 'fechaPago': '2026-11-05'}, 'gc': {'real': '', 'pagado': False}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [hh('Octubre 2026', {'ga': 20000, 'gb': 9000}), hh('Septiembre 2026', {'ga': 18000}), hh('Agosto 2026', {'ga': 16000, 'gc': 75000}), hh('Julio 2026', {'ga': 1})],
+            'meta': {'schemaVersion': 4, 'appVersion': '2.12', 'vistoNovedades': ['2.13'], 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    st = lambda page, i: get(page, 'current')['gastos'][i]
+    est = lambda page: {x['id']: x['estimado'] for x in get(page, 'config')['gastos']}
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'fijos2 {w} {theme}'
+        print(f'\n== Gastos fijos (v2.13) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        check('▲ 35 % vs oct' in txt(page, '#app [data-key=g-ga]') and '▲' not in txt(page, '#app [data-key=g-gb]'), f'{label}: alerta de aumento solo si sube 10 % o más')
+        check(page.get_attribute('#app [data-key=g-gb] .tag.ok', 'title') == 'Pagado el 5/11', f'{label}: fecha de pago en la fila')
+        page.click('#app [data-act=toggle-gasto][data-id=gc]'); page.wait_for_timeout(250)
+        check(st(page, 'gc') == {'real': '', 'pagado': True, 'fechaPago': '2026-11-15'} and page.get_attribute('#app [data-key=g-gc] .tag.ok', 'title') == 'Pagado el 15/11', f'{label}: al tildar guarda la fecha de hoy')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Gastos fijos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'fijos2-lista-{w}-{theme}.png'), full_page=True)
+        page.click('#app [data-act=toggle-gasto][data-id=gc]'); page.wait_for_timeout(250)
+        check(st(page, 'gc') == {'real': '', 'pagado': False} and 'Vence' in txt(page, '#app [data-key=g-gc]'), f'{label}: al destildar se borra la fecha')
+        # hoja: sugerido y aumento
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #est-sug')
+        check('últimos 3 meses: $ 18.000' in txt(page, '.sheet #est-sug') and page.locator('.sheet [name=fechaPago]').count() == 0, f'{label}: estimado sugerido (promedio de 3)')
+        check('▲ 35 % más que en oct' in txt(page, '.sheet #aum-hint'), f'{label}: aumento en la hoja')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'fijos2-hoja-{w}-{theme}.png'))
+        page.click('.sheet #usar-sug')
+        check(page.input_value('.sheet [name=estimado]') == '18.000', f'{label}: «Usar» completa el estimado')
+        page.fill('.sheet [name=real]', '21000'); page.wait_for_timeout(100)
+        check(txt(page, '.sheet #aum-hint') == '', f'{label}: con 5 % no marca aumento')
+        page.fill('.sheet [name=real]', '27000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(est(page)['ga'] == 18000 and 'Luz de prueba subió 35 % respecto de oct ($ 20.000)' in txt(page, '#toast'), f'{label}: guarda y avisa del aumento ({txt(page, "#toast")!r})')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gb]'); page.wait_for_selector('.sheet [name=fechaPago]')
+        check(page.input_value('.sheet [name=fechaPago]') == '2026-11-05' and page.locator('.sheet #est-sug').count() == 1, f'{label}: fecha de pago editable')
+        page.fill('.sheet [name=fechaPago]', '2026-11-06'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(st(page, 'gb')['fechaPago'] == '2026-11-06' and page.get_attribute('#app [data-key=g-gb] .tag.ok', 'title') == 'Pagado el 6/11', f'{label}: fecha corregida')
+        # ajuste en bloque
+        page.click('#app [data-act=ajuste]'); page.wait_for_selector('.sheet [name=pct]')
+        check('3 gastos · estimado total $ 107.000' in txt(page, '.sheet #aj-prev'), f'{label}: vista previa inicial')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=pct]', 'aria-invalid') == 'true' and est(page) == {'ga': 18000, 'gb': 9000, 'gc': 80000}, f'{label}: sin porcentaje no aplica')
+        page.fill('.sheet [name=pct]', '-60'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check('entre −50 % y 100 %' in txt(page, '.sheet') and est(page)['ga'] == 18000, f'{label}: fuera de rango no aplica')
+        page.fill('.sheet [name=pct]', '10'); page.wait_for_timeout(100)
+        check('$ 107.000 → $ 117.700' in txt(page, '.sheet #aj-prev'), f'{label}: vista previa con el 10 % ({txt(page, ".sheet #aj-prev")!r})')
+        page.wait_for_timeout(200); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el ajuste {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'fijos2-ajuste-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(est(page) == {'ga': 19800, 'gb': 9900, 'gc': 88000} and '3 estimados ajustados +10 %' in txt(page, '#toast'), f'{label}: aplica a todos con redondeo')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(est(page) == {'ga': 18000, 'gb': 9000, 'gc': 80000}, f'{label}: Deshacer')
+        page.click('#app [data-act=ajuste]'); page.wait_for_selector('.sheet [name=pct]')
+        page.fill('.sheet [name=pct]', '4,5'); page.select_option('.sheet [name=cat]', 'servicios'); page.uncheck('.sheet [name=redondeo]'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(est(page) == {'ga': 18810, 'gb': 9405, 'gc': 80000}, f'{label}: una categoría, sin redondeo {est(page)}')
+        check(st(page, 'ga')['real'] == 27000, f'{label}: el real del mes no cambia')
+        # cierre: guarda los reales
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        hist = get(page, 'history')
+        check(hist[0]['mesLabel'] == 'Noviembre 2026' and hist[0]['detalle']['reales'] == {'ga': 27000, 'gb': 9500}, f'{label}: al cerrar guarda los reales {hist[0]["detalle"].get("reales")}')
+        page.click('.nav [data-tab=fijos]'); page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #est-sug')
+        check('$ 21.667' in txt(page, '.sheet #est-sug'), f'{label}: el sugerido usa el mes recién cerrado')
+        page.keyboard.press('Escape')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+def experiencia(b):
+    import re
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    gs = [{'id': 'ga', 'nombre': 'Alquiler de prueba', 'estimado': 400000, 'categoria': 'hogar', 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 1000000, 'nota': ''}], 'gastos': gs, 'presupuestos': {'comida': 300000}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': True, 'fechaPago': '2026-11-09'}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}},
+                        'movimientos': [{'id': 'm1', 'desc': 'Súper de prueba', 'monto': 200000, 'categoria': 'comida', 'fecha': '2026-11-04', 'ts': 1}]},
+            'history': [], 'meta': {'schemaVersion': 4, 'appVersion': '2.13', 'vistoNovedades': ['3.0'], 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    PRINT = "window.__print = 0; window.print = () => { window.__print++; };"
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    print('\n== Experiencia (v3.0): bienvenida')
+    ctx, page, errs = new_page(b, 390, 844, seed={}, fecha=F)
+    check(page.locator('#bienvenida').count() == 1 and get(page, 'meta')['bienvenida'] == 'pendiente', 'instalación nueva: bienvenida')
+    malos = page.evaluate(AUDIT_JS)
+    check(not malos, f'contraste AA en la bienvenida {malos[:3]}')
+    no_hscroll(page, 390, 'bienvenida')
+    page.screenshot(path=str(SHOTS / 'bienvenida-390-light.png'), full_page=True)
+    page.click('[data-act=bv-ok]'); page.wait_for_timeout(300)
+    check(page.locator('#bienvenida').count() == 0 and get(page, 'meta')['bienvenida'] == 'vista', '«Entendido» la cierra y lo recuerda')
+    page.reload(); page.wait_for_selector('.hero')
+    check(page.locator('#bienvenida').count() == 0, 'no vuelve al recargar')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 1280, 900, theme='dark', seed={}, fecha=F)
+    malos = page.evaluate(AUDIT_JS)
+    check(not malos, f'contraste AA en la bienvenida oscura {malos[:3]}')
+    page.click('[data-act=bv-guia]'); page.wait_for_selector('.sheet .guia')
+    check(page.locator('#bienvenida').count() == 0 and page.locator('.sheet .guia dt').count() == 6, '«Ver la guía» abre Acerca de')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    check(page.locator('#bienvenida').count() == 0 and get(page, 'meta')['bienvenida'] == 'vista', 'con datos de antes no aparece')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'experiencia {w} {theme}'
+        print(f'\n== Experiencia (v3.0) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F, init=PRINT)
+        cfg0, cur0 = get(page, 'config'), get(page, 'current')
+        # ocultar montos
+        check(page.get_attribute('#btn-privado', 'aria-pressed') == 'false' and '$ 400.000' in txt(page, '.hero'), f'{label}: montos visibles por defecto')
+        page.click('#btn-privado'); page.wait_for_timeout(250)
+        t = txt(page, '#app')
+        check(page.get_attribute('#btn-privado', 'aria-pressed') == 'true' and '$ •••' in txt(page, '.hero-num') and not re.search(r'\$\s?\d', t), f'{label}: «Ocultar montos» tapa todas las cifras')
+        check(get(page, 'meta')['privado'] is True and page.get_attribute('#btn-privado', 'aria-label') == 'Mostrar montos', f'{label}: se guarda y el botón cambia')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA con montos ocultos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'privado-{w}-{theme}.png'))
+        ics = page.evaluate("armarICS({alarma:'1d', todos:true}).texto")
+        gc = page.evaluate("decodeURIComponent(gcalURL({nombre:'X', dia:10, monto:400000}))")
+        check('400.000' in ics and '•' not in ics and '400.000' in gc, f'{label}: .ics y Google Calendar siguen con cifras')
+        page.reload(); page.wait_for_selector('.hero')
+        check('$ •••' in txt(page, '.hero-num'), f'{label}: sigue oculto al recargar')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=privado]')
+        check('Mostrar montos' in page.inner_text('.sheet [data-run=privado]'), f'{label}: opción en el menú')
+        # informe con montos ocultos
+        page.click('.sheet [data-run=informe]'); page.wait_for_selector('.sheet .summary-box')
+        check('el informe sale con las cifras' in txt(page, '.sheet'), f'{label}: avisa que el informe sale con cifras')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        inf = txt(page, '#informe')
+        check(page.evaluate('window.__print') == 1 and 'Informe de Noviembre 2026' in inf and '$ 1.000.000' in inf and '$ 400.000' in inf and 'Pagado el 9/11' in inf and 'Súper de prueba' in inf and '$ 300.000 (67 %)' in inf, f'{label}: informe completo con cifras reales')
+        check(page.locator('#informe tbody tr').count() == 5 and not page.is_visible('#informe'), f'{label}: tablas armadas y oculto en pantalla')
+        page.emulate_media(media='print'); page.wait_for_timeout(100)
+        check(page.is_visible('#informe') and not page.is_visible('#app'), f'{label}: al imprimir solo se ve el informe')
+        page.screenshot(path=str(SHOTS / f'informe-{w}-{theme}.png'), full_page=True)
+        page.emulate_media(media='screen')
+        page.click('#btn-privado'); page.wait_for_timeout(200)
+        check('$ 400.000' in txt(page, '.hero') and get(page, 'meta')['privado'] is False, f'{label}: «Mostrar montos» vuelve todo')
+        # simulador
+        page.click('[data-key=ritmo] [data-act=simular]'); page.wait_for_selector('.sheet #sim-res')
+        check('Sin cambios todavía' in txt(page, '.sheet #sim-res') and '$ 400.000' in txt(page, '.sheet #sim-res'), f'{label}: simulador abre con el ahorro de hoy')
+        page.fill('.sheet [name=ing]', '10'); page.wait_for_timeout(100)
+        check('$ 500.000' in txt(page, '.sheet #sim-res') and '$ 100.000 más por mes: $ 1.200.000 más en un año' in txt(page, '.sheet #sim-res'), f'{label}: aumento de ingresos ({txt(page, ".sheet #sim-res")!r})')
+        page.fill('.sheet [name=nuevo]', '50000'); page.fill('.sheet [name=recorte]', '50'); page.wait_for_timeout(100)
+        check('$ 550.000' in txt(page, '.sheet #sim-res'), f'{label}: gasto nuevo y recorte')
+        page.fill('.sheet [name=ing]', '0'); page.fill('.sheet [name=nuevo]', '700000'); page.fill('.sheet [name=recorte]', ''); page.wait_for_timeout(100)
+        check('−$ 300.000' in txt(page, '.sheet #sim-res') and '$ 700.000 menos por mes' in txt(page, '.sheet #sim-res'), f'{label}: ahorro negativo')
+        page.fill('.sheet [name=recorte]', '150'); page.wait_for_timeout(100)
+        check('Revisá recorte' in txt(page, '.sheet #sim-res'), f'{label}: error de rango')
+        page.fill('.sheet [name=recorte]', ''); page.wait_for_timeout(300)
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el simulador {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'simulador-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        # acerca de
+        page.click('.appbar [data-act=menu]'); page.click('.sheet [data-run=acerca]'); page.wait_for_selector('.sheet .guia')
+        a = txt(page, '.sheet')
+        check(f"Versión {page.evaluate('VERSION')}" in a and 'Gonzalo Gabriel Pereira' in a and page.locator('.sheet .guia dt').count() == 6, f'{label}: Acerca de')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Acerca de {malos[:3]}')
+        page.click('.sheet [data-run=novedades]'); page.wait_for_selector('.sheet .nov')
+        check('Versión 3.0' in page.inner_text('.sheet'), f'{label}: «Ver novedades» desde Acerca de')
+        page.keyboard.press('Escape')
+        check(get(page, 'config') == cfg0 and get(page, 'current') == cur0, f'{label}: nada de esto cambia los datos')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -1803,7 +1983,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
