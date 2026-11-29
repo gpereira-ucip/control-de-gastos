@@ -102,6 +102,11 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     recuerda); «Ocultar montos» (botón y menú, se recuerda; .ics y Google Calendar siguen con cifras); «Acerca de»;
     «¿Y si…?» (aumento %, gasto nuevo, recorte %, errores, no toca datos); «Informe del mes» (window.print
     simulado, contenido, cifras reales aunque estén ocultas, vista de impresión); contraste AA; 390 claro y 1280 oscuro
+  - (v3.1) pagos parciales (fecha fija): bloque en la hoja del gasto; hoja «Pagos de…» con total, pagado y falta;
+    validación (vacío, letras, fecha) y aviso si supera lo que falta («Guardar igual»); fila «Parcial · falta»; cuenta
+    en «Pagado/Pendiente» del Resumen y en el aviso de vencimientos; al completar se tilda solo con la fecha del último
+    pago; Quitar (vuelve a pendiente) y Deshacer; datos con `pagos` inválidos se limpian; recarga; mes nuevo sin pagos;
+    contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -1964,6 +1969,93 @@ def experiencia(b):
         check(get(page, 'config') == cfg0 and get(page, 'current') == cur0, f'{label}: nada de esto cambia los datos')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def parciales(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, v): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    gs = [g('ga', 'Colegio de prueba', 100000, 16), g('gb', 'Gas de prueba', 10000, 25), g('gc', 'Club de prueba', 5000, 28)]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False}, 'gb': {'real': '', 'pagado': False, 'pagos': 'roto'},
+                        'gc': {'real': '', 'pagado': False, 'pagos': [{'monto': 0, 'fecha': 'x'}, {'id': 'p9', 'monto': 2000, 'fecha': 'mal'}]}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 4, 'appVersion': '3.0', 'vistoNovedades': ['3.1'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    st = lambda page, i: get(page, 'current')['gastos'][i]
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'parciales {w} {theme}'
+        print(f'\n== Pagos parciales (v3.1) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        c = get(page, 'current')['gastos']
+        check('pagos' not in c['gb'] and c['gc'].get('pagos') == [{'id': 'p9', 'monto': 2000, 'fecha': '2026-11-15'}], f'{label}: pagos inválidos se limpian {c["gb"]} {c["gc"]}')
+        check(get(page, 'meta')['schemaVersion'] == 4, f'{label}: sin cambio de esquema')
+        check('Pagado $ 2.000' in txt(page, '.hero'), f'{label}: lo pagado en parte suma en el Resumen ({txt(page, ".hero .bar-cap")!r})')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        check('Parcial · falta $ 3.000' in txt(page, '#app [data-key=g-gc]') and 'Parcial' not in txt(page, '#app [data-key=g-ga]'), f'{label}: etiqueta en la fila ({txt(page, "#app [data-key=g-gc]")!r})')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #parc-bloque')
+        check('¿Lo pagás en partes?' in txt(page, '.sheet #parc-bloque'), f'{label}: bloque en la hoja del gasto')
+        page.click('.sheet #ir-parc'); page.wait_for_selector('.sheet [name=monto]')
+        check(txt(page, '#sheet-title') == 'Pagos de Colegio de prueba' and 'Falta\n$ 100.000' in txt(page, '.sheet .parc-res'), f'{label}: hoja de pagos ({txt(page, ".sheet .parc-res")!r})')
+        check(page.input_value('.sheet [name=fecha]') == '2026-11-15', f'{label}: fecha de hoy por defecto')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=monto]', 'aria-invalid') == 'true' and 'pagos' not in st(page, 'ga'), f'{label}: sin monto no guarda')
+        page.fill('.sheet [name=monto]', 'abc'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=monto]', 'aria-invalid') == 'true' and 'pagos' not in st(page, 'ga'), f'{label}: con letras no guarda')
+        page.wait_for_timeout(250); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de pagos {malos[:3]}')
+        page.fill('.sheet [name=monto]', '40.000'); page.fill('.sheet [name=fecha]', '2026-11-10'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        s = st(page, 'ga')
+        check(not s['pagado'] and [(p['monto'], p['fecha']) for p in s['pagos']] == [(40000, '2026-11-10')], f'{label}: primer pago anotado {s}')
+        check('Pago anotado · faltan $ 60.000' in txt(page, '#toast') and 'Parcial · falta $ 60.000' in txt(page, '#app [data-key=g-ga]'), f'{label}: toast y fila ({txt(page, "#toast")!r})')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check('pagos' not in st(page, 'ga'), f'{label}: Deshacer quita el pago')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-parc'); page.click('.sheet #ir-parc'); page.wait_for_selector('.sheet [name=monto]')
+        page.fill('.sheet [name=monto]', '40000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-parc')
+        check('1 pago: $ 40.000 de $ 100.000 · faltan $ 60.000' in txt(page, '.sheet #parc-bloque') and txt(page, '.sheet #ir-parc') == 'Ver pagos', f'{label}: el bloque resume ({txt(page, ".sheet #parc-bloque")!r})')
+        page.click('.sheet #ir-parc'); page.wait_for_selector('.sheet .parc-list')
+        page.screenshot(path=str(SHOTS / f'parciales-hoja-{w}-{theme}.png'))
+        page.fill('.sheet [name=monto]', '70000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check('Es más de lo que falta ($ 60.000)' in txt(page, '.sheet') and txt(page, '.sheet button[type=submit]') == 'Guardar igual' and len(st(page, 'ga')['pagos']) == 1, f'{label}: aviso si supera lo que falta')
+        page.fill('.sheet [name=monto]', '60000'); page.fill('.sheet [name=fecha]', '2026-11-14'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        s = st(page, 'ga')
+        check(s['pagado'] and s['fechaPago'] == '2026-11-14' and len(s['pagos']) == 2, f'{label}: al completar se tilda solo con la fecha del último pago {s}')
+        check('con este pago quedó pagado' in txt(page, '#toast') and page.get_attribute('#app [data-key=g-ga] .tag.ok', 'title') == 'Pagado el 14/11', f'{label}: toast y fila pagada')
+        # quitar un pago desde la hoja → vuelve a pendiente, y Deshacer
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-parc'); page.click('.sheet #ir-parc'); page.wait_for_selector('.sheet [data-quitar]')
+        check(page.locator('.sheet [name=monto]').count() == 0 and page.locator('.sheet [data-quitar]').count() == 2, f'{label}: pagado: lista sin formulario')
+        page.locator('.sheet [data-quitar]').nth(1).click(); page.wait_for_timeout(300)
+        s = st(page, 'ga')
+        check(not s['pagado'] and 'fechaPago' not in s and len(s['pagos']) == 1 and page.locator('.sheet [name=monto]').count() == 1, f'{label}: quitar vuelve a pendiente {s}')
+        check('volvió a pendiente' in txt(page, '#toast'), f'{label}: lo avisa')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        s = st(page, 'ga')
+        check(s['pagado'] and s['fechaPago'] == '2026-11-14' and len(s['pagos']) == 2 and page.locator('.sheet [data-quitar]').count() == 2, f'{label}: Deshacer el quitar {s}')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # aviso de vencimientos: monto pendiente
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gb]'); page.wait_for_selector('.sheet #ir-parc'); page.click('.sheet #ir-parc'); page.wait_for_selector('.sheet [name=monto]')
+        page.fill('.sheet [name=monto]', '4000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Gastos fijos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'parciales-lista-{w}-{theme}.png'), full_page=True)
+        page.reload(); page.wait_for_selector('.hero')
+        check('Pagado $ 106.000' in txt(page, '.hero') and 'Pendiente $ 9.000' in txt(page, '.hero'), f'{label}: Resumen tras recargar ({txt(page, ".hero .bar-cap")!r})')
+        check(st(page, 'gb')['pagos'][0]['monto'] == 4000, f'{label}: se recuerda al recargar')
+        page.evaluate("ctx=>{}", None)
+        av = page.locator('#aviso-vence')
+        check(av.count() == 0 or '$ 100.000' not in txt(page, '#aviso-vence'), f'{label}: el aviso no cuenta lo pagado')
+        page.evaluate("()=>{ current.gastos.ga.pagado=false; delete current.gastos.ga.fechaPago; current.gastos.ga.pagos=[{id:'x',monto:30000,fecha:'2026-11-01'}]; config.gastos[0].vence=16; render(); }")
+        page.wait_for_timeout(150)
+        check('$ 70.000' in txt(page, '#aviso-vence'), f'{label}: el aviso muestra lo que falta ({txt(page, "#aviso-vence")[:120]!r})')
+        page.screenshot(path=str(SHOTS / f'parciales-resumen-{w}-{theme}.png'), full_page=True)
+        # informe y mes nuevo
+        check('Parcial: $ 30.000' in page.evaluate("informeHTML()").replace('\xa0', ' '), f'{label}: informe con lo parcial')
+        page.evaluate("()=>saveAll()"); page.wait_for_timeout(100)
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(all('pagos' not in v for v in get(page, 'current')['gastos'].values()), f'{label}: el mes nuevo arranca sin pagos parciales')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -1983,7 +2075,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

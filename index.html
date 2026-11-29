@@ -148,6 +148,18 @@ button{cursor:pointer}
 .prov-row{padding:12px 2px;border-top:1px solid var(--border)}
 .prov-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .prov-amt{text-align:right;flex:none}.prov-amt b{display:block;font-size:15px;font-weight:800}
+.parc-res{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 2px}
+.parc-res div{padding:9px 10px;border-radius:11px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px;min-width:0}
+.parc-res span{font-size:12px;color:var(--muted)}
+.parc-res b{font-size:14.5px;overflow-wrap:anywhere}
+.parc-bar{margin:8px 0 12px}
+.parc-list{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--border)}
+.parc-list li{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border);font-size:14px}
+.parc-list li span{color:var(--muted);min-width:42px}
+.parc-list li b{flex:1}
+.parc-vacio{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.sug.parc{align-items:center}
+.sug.parc .link{white-space:nowrap;flex:none}
 .prov-bar{height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-top:10px}
 .prov-bar i{display:block;height:100%;border-radius:99px;background:var(--primary);transition:width .5s ease}
 .prov-cap{font-size:12px;color:var(--muted);margin-top:6px}
@@ -516,8 +528,13 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.0';
+const VERSION = '3.1';
 const CHANGELOG = [
+  {v:'3.1', fecha:'29 nov 2026', items:[
+    'Nuevo: pagos parciales. Si pagás un gasto fijo en partes, abrí el gasto y tocá «Registrar un pago parcial»: anotás cuánto y qué día, y ves lo pagado y lo que falta.',
+    'La fila del gasto muestra «Parcial · falta $…», y lo pagado en partes ya cuenta en «Pagado» y «Pendiente» del Resumen, en el aviso de vencimientos y en el calendario.',
+    'Cuando lo pagado llega al total del mes, el gasto se tilda solo como pagado, con la fecha del último pago. Cada pago se puede quitar, y todo tiene Deshacer.'
+  ]},
   {v:'3.0', fecha:'28 nov 2026', items:[
     'Nuevo: «Ocultar montos» (el ojo de arriba, o desde Opciones) para usar la app en público: todas las cifras se ven como «$ •••». Se recuerda hasta que lo vuelvas a tocar.',
     '«Informe del mes»: una hoja prolija con el resumen, los ingresos, los gastos fijos (con fecha de pago), los movimientos y el presupuesto, lista para imprimir o guardar como PDF.',
@@ -951,6 +968,7 @@ function normalize(){
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
+  Object.values(current.gastos).forEach(limpiarPagos);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; });
   if(!Array.isArray(hist)) hist=[];
 }
@@ -1004,7 +1022,7 @@ function totals(){
   const porCat={};
   const delMes=gastosDelMes();
   delMes.forEach(x=>{ const s=current.gastos[x.id]; const v=eff(s.real,x.estimado); fijos+=v;
-    if(s.pagado){pagado+=v;nPag++;} porCat[x.categoria]=(porCat[x.categoria]||0)+v; });
+    if(s.pagado){pagado+=v;nPag++;} else pagado+=pagadoDe(x,s); porCat[x.categoria]=(porCat[x.categoria]||0)+v; });
   let variables=0;
   current.movimientos.forEach(m=>{ variables+=Number(m.monto)||0; porCat[m.categoria]=(porCat[m.categoria]||0)+(Number(m.monto)||0); });
   const gastos=fijos+variables, ahorro=ingresos-gastos;
@@ -1104,6 +1122,19 @@ function nav(){
    Al cerrar el mes, hist[].detalle.reales = {id: monto real cargado} (solo los que tenían real). Sin cambio de
    esquema: son campos opcionales nuevos. */
 function marcarPago(st, pagado){ if(!st) return; st.pagado=!!pagado; if(pagado){ if(!st.fechaPago) st.fechaPago=todayISO(); } else delete st.fechaPago; }
+/* Pagos parciales (v3.1): current.gastos[id].pagos = [{id, monto, fecha:'AAAA-MM-DD'}] (opcional, solo del mes en curso;
+   newMonth no lo copia). Sin cambio de esquema: es un campo opcional nuevo y normalize lo limpia. Lo pagado de un gasto
+   sin tildar = min(total del mes, suma de parciales); al llegar al total se tilda solo. */
+const parcialesDe = st => Array.isArray(st?.pagos) ? st.pagos : [];
+const sumaParciales = st => parcialesDe(st).reduce((a,p)=>a+(Number(p.monto)||0),0);
+function pagadoDe(x, st){ const v=eff(st?.real,x.estimado); return st?.pagado ? v : Math.min(v, sumaParciales(st)); }
+function faltaDe(x, st){ return st?.pagado ? 0 : Math.max(0, eff(st?.real,x.estimado)-sumaParciales(st)); }
+function limpiarPagos(st){
+  if(!st || typeof st!=='object' || st.pagos===undefined) return;
+  if(!Array.isArray(st.pagos)){ delete st.pagos; return; }
+  st.pagos=st.pagos.filter(q=>q && Number(q.monto)>0).map(q=>({id:String(q.id||uid()), monto:Number(q.monto), fecha:/^\d{4}-\d{2}-\d{2}$/.test(q.fecha)?q.fecha:todayISO()}));
+  if(!st.pagos.length) delete st.pagos;
+}
 const fechaCorta = iso => { const p=String(iso||'').split('-'); return p.length===3 ? `${+p[2]}/${+p[1]}` : ''; };
 function realesPrevios(id, n=3){ const out=[]; for(const h of hist){ const r=h?.detalle?.reales; if(r && r[id]!=null && Number(r[id])>0){ out.push({mes:h.mesLabel, v:Number(r[id])}); if(out.length>=n) break; } } return out; }
 function estimadoSugerido(id){ const l=realesPrevios(id,3); if(!l.length) return null; return {n:l.length, v:Math.round(l.reduce((a,o)=>a+o.v,0)/l.length), meses:l.map(o=>o.mes)}; }
@@ -1126,7 +1157,7 @@ function gastoRow(x){
     <button class="check" data-act="toggle-gasto" data-id="${x.id}" aria-pressed="${!!s.pagado}" aria-label="${esc(x.nombre)}: pagado">${svg('check')}</button>
     <div class="row-main" data-act="edit-gasto" data-id="${x.id}" role="button" tabindex="0" aria-label="Editar ${esc(x.nombre)}, ${money(v)}${s.pagado?', pagado':''}">
       <div class="row-title">${esc(x.nombre)}</div>
-      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
+      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(p=>p>0&&!s.pagado?`<span class="tag warn" title="Pagaste ${money(p)} de ${money(v)}">Parcial · falta ${money(faltaDe(x,s))}</span>`:'')(sumaParciales(s))}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
     </div>
     <div class="row-amt" data-act="edit-gasto" data-id="${x.id}" aria-hidden="true"><div class="amt">${money(v)}</div><div class="amt-sub">${sub}</div></div>
   </div>`;
@@ -1212,7 +1243,7 @@ function vencimientosAviso(dias=avisoDias()){
     const s=current.gastos[x.id]; if(!s || s.pagado) return;
     const dia=Math.min(v,n), diff=dia-hoy;
     if(esDebAConfirmar(x,s,diff)) return;  // v2.8: lo pregunta el aviso de débitos
-    if(diff<=dias) out.push({x, dia, diff, monto:eff(s.real,x.estimado)}); });
+    if(diff<=dias) out.push({x, dia, diff, monto:faltaDe(x,s)}); });
   return out.sort((a,b)=>a.diff-b.diff || b.monto-a.monto);
 }
 function venceTxt(o){
@@ -1511,7 +1542,7 @@ function viewCalendario(t){
   for(let d=1; d<=n; d++){
     const items=porDia[d]||[], ests=items.map(x=>estadoVence(x,d,m,y));
     const est=items.length? orden.find(o=>ests.includes(o)) : '';
-    const falta=items.reduce((a,x)=>a+(current.gastos[x.id]?.pagado?0:eff(current.gastos[x.id]?.real,x.estimado)),0);
+    const falta=items.reduce((a,x)=>a+faltaDe(x,current.gastos[x.id]),0);
     const hoy=esMesHoy && d===now.getDate(), dow=DIAS_SEM[new Date(y,m,d).getDay()];
     const lbl=`${dow} ${d}${hoy?', hoy':''}: `+(items.length? `${items.length} vencimiento${items.length>1?'s':''}, ${items.map((x,k)=>`${x.nombre} ${ESTADO_TXT[ests[k]]}`).join(', ')}${falta?`; falta pagar ${money(falta)}`:''}` : 'sin vencimientos');
     celdas+=`<button class="cal-d${items.length?' con e-'+est:''}${hoy?' hoy':''}${d===sel?' sel':''}" data-act="cal-dia" data-i="${d}" aria-pressed="${d===sel}" aria-label="${esc(lbl)}">
@@ -1989,6 +2020,7 @@ function sheetGasto(id){
     ${(sg=>sg?`<div class="sug" id="est-sug"><span>Promedio real de ${sg.n===1?'el último mes':`los últimos ${sg.n} meses`}: <b>${money(sg.v)}</b></span><button type="button" class="link" id="usar-sug" data-v="${sg.v}">Usar</button></div>`:'')(id?estimadoSugerido(id):null)}
     <div class="field" id="f-real"><label>Real este mes</label><input class="inp money" name="real" inputmode="decimal" value="${numStr(s.real)}" placeholder="${numStr(x.estimado)||'$ 0'}"></div>
     <p class="aum-hint" id="aum-hint" aria-live="polite"></p>
+    ${id && tocaEn(x, mesCal()[0]) ? parcBloque(x, s) : ''}
     ${id && s.pagado ? `<div class="field"><label>Pagado el</label><input class="inp" type="date" name="fechaPago" value="${esc(s.fechaPago||'')}"></div>` : ''}
     <label class="chk-line"><input type="checkbox" name="debito" ${x.debito===true?'checked':''}><span><b>Débito automático</b><span>Cuando pase el día de vencimiento, la app te pregunta si se debitó y, si confirmás, lo marca como pagado.</span></span></label>
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota)}" placeholder="Opcional"></div>
@@ -1996,7 +2028,55 @@ function sheetGasto(id){
   <div class="gcal" id="gcal"><a class="btn ghost btn-gcal" target="_blank" rel="noopener" hidden>${svg('cal')}<span>Agregar a Google Calendar</span></a><p></p></div>`});
   const f=sheetActual?.form;
   if(f){ const upd=()=>{ frecBloque(f); gcalBloque(f,id); aumBloque(f,x,id); }; upd(); f.addEventListener('input',upd); f.addEventListener('change',upd);
+    const ip=f.querySelector('#ir-parc'); if(ip) ip.onclick=()=>sheetParcial(id);
     const us=f.querySelector('#usar-sug'); if(us) us.onclick=()=>{ const i=f.querySelector('[name=estimado]'); i.value=numStr(Number(us.dataset.v)); i.dispatchEvent(new Event('input',{bubbles:true})); i.focus(); }; }
+}
+/* Pagos parciales (v3.1): bloque en la hoja del gasto y hoja propia. */
+function parcBloque(x, s){
+  const l=parcialesDe(s), suma=sumaParciales(s), v=eff(s.real,x.estimado);
+  const txt = l.length ? `${l.length} ${l.length===1?'pago':'pagos'}: ${money(Math.min(suma,v))} de ${money(v)}${s.pagado?'':` · faltan ${money(faltaDe(x,s))}`}` : (s.pagado ? 'Ya está pagado.' : '¿Lo pagás en partes? Anotá cada pago.');
+  if(!l.length && s.pagado) return '';
+  return `<div class="sug parc" id="parc-bloque"><span><b>Pagos parciales</b><br>${txt}</span><button type="button" class="link" id="ir-parc">${l.length?'Ver pagos':'Registrar un pago parcial'}</button></div>`;
+}
+function sheetParcial(id){
+  const x=config.gastos.find(g=>g.id===id), st=current.gastos[id]; if(!x || !st) return;
+  const total=eff(st.real,x.estimado), suma=sumaParciales(st), falta=faltaDe(x,st), l=parcialesDe(st), pag=pagadoDe(x,st);
+  const pct = total ? Math.min(1, pag/total) : (st.pagado?1:0);
+  const actions = st.pagado ? [{label:'Volver',cls:'ghost',fn:()=>{ sheetGasto(id); }},{label:'Listo',primary:true,fn:()=>{}}]
+    : [{label:'Volver',cls:'ghost',fn:()=>{ sheetGasto(id); }},{label:'Registrar pago',primary:true,fn:async(form,fd)=>{
+      const errores={}, avisos={}, m=montoCampo(fd,'monto',errores,true), fecha=String(fd.get('fecha')||'');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) errores.fecha='Elegí la fecha del pago';
+      if(m!=='' && !errores.monto && falta>0 && m>falta) avisos.monto=`Es más de lo que falta (${money(falta)}). ¿Está bien?`;
+      if(!validarForm(form, errores, avisos)) return false;
+      const s=current.gastos[id], cur=current; if(!s){ toast('Ese gasto ya no está'); return; }
+      const p={id:uid(), monto:m, fecha}; (s.pagos ||= []).push(p);
+      const salda = sumaParciales(s) >= eff(s.real,x.estimado);
+      if(salda){ marcarPago(s,true); s.fechaPago=fecha; }
+      await saveAll(); render();
+      toast(salda ? `${x.nombre}: con este pago quedó pagado` : `Pago anotado · faltan ${money(faltaDe(x,s))}`, async()=>{
+        const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+        t.pagos=parcialesDe(t).filter(q=>q.id!==p.id); if(!t.pagos.length) delete t.pagos;
+        if(salda) marcarPago(t,false);
+        await saveAll(); render(); toast('Pago quitado'); });
+    }}];
+  openSheet({title:`Pagos de ${esc(x.nombre)}`, actions, body:`<p class="sheet-note">Si pagás este gasto en partes, anotá cada pago. Cuando lo pagado llega al total del mes, queda tildado como pagado.</p>
+    <div class="parc-res"><div><span>Total del mes</span><b>${money(total)}</b></div><div><span>Pagado</span><b>${money(pag)}</b></div><div><span>Falta</span><b>${money(falta)}</b></div></div>
+    <div class="prov-bar parc-bar" aria-hidden="true"><i style="width:${(pct*100).toFixed(1)}%"></i></div>
+    ${l.length ? `<ul class="parc-list" aria-label="Pagos anotados">${l.map(q=>`<li><span>${esc(fechaCorta(q.fecha))}</span><b>${money(q.monto)}</b><button type="button" class="link" data-quitar="${esc(q.id)}" aria-label="Quitar el pago de ${money(q.monto)} del ${esc(fechaCorta(q.fecha))}">Quitar</button></li>`).join('')}</ul>` : '<p class="parc-vacio">Todavía no anotaste pagos de este mes.</p>'}
+    ${st.pagado ? '<p class="parc-vacio">Ya está marcado como pagado. Si quitás un pago y deja de alcanzar el total, vuelve a pendiente.</p>' : `<div class="fields"><div class="field"><label>Monto pagado</label><input class="inp money" name="monto" inputmode="decimal" placeholder="${falta?numStr(falta):'$ 0'}" autocomplete="off"></div>
+    <div class="field"><label>Fecha del pago</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div></div>`}`});
+  const f=sheetActual?.form; if(!f) return; f.dataset.parc=id;
+  f.querySelectorAll('[data-quitar]').forEach(b=>b.onclick=async()=>{
+    const s=current.gastos[id], cur=current, arr=parcialesDe(s), idx=arr.findIndex(q=>q.id===b.dataset.quitar); if(idx<0) return;
+    const tot=eff(s.real,x.estimado), antes=sumaParciales(s), [p]=arr.splice(idx,1); if(!arr.length) delete s.pagos;
+    const desm = s.pagado && antes>=tot && sumaParciales(s)<tot, fpPrev=s.fechaPago;
+    if(desm) marcarPago(s,false);
+    await saveAll(); render(); sheetParcial(id);
+    toast(desm ? 'Pago quitado: el gasto volvió a pendiente' : 'Pago quitado', async()=>{
+      const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+      reinsertar(t.pagos ||= [], idx, p); if(desm){ marcarPago(t,true); if(fpPrev) t.fechaPago=fpPrev; }
+      await saveAll(); render(); if(sheetActual?.form?.dataset.parc===id) sheetParcial(id); toast('Pago recuperado'); });
+  });
 }
 /* Frecuencia en la hoja del gasto (v2.6): muestra «Se paga en» si no es mensual, explica los meses y el próximo pago,
    y oculta «Real este mes» si este mes no toca. */
@@ -2467,7 +2547,7 @@ function sheetSimular(){
 /* Informe del mes para imprimir o guardar en PDF. */
 function informeHTML(){
   const t=totals(), M=moneyReal, row=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
-  const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):'Pendiente']); }).join('');
+  const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):(sumaParciales(st)>0?`Parcial: ${M(sumaParciales(st))}`:'Pendiente')]); }).join('');
   const ings=config.ingresos.map(x=>{ const st=current.ingresos[x.id]; return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
   const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc), cat(m.categoria).label, M(m.monto)])).join('');
   const cats=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{ const tope=config.presupuestos?.[k]; return row([cat(k).label, M(v), t.gastos?Math.round(v/t.gastos*100)+' %':'—', tope?`${M(tope)} (${Math.round(v/tope*100)} %)`:'—']); }).join('');
