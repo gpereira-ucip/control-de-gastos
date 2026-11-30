@@ -112,6 +112,11 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     referencia en el mes, toast con Deshacer), Ver abre el archivo, tipo no permitido y archivo de más de 15 MB con
     mensaje; Quitar con Deshacer y borrado del archivo al vencer; clip con cantidad en la fila; recarga; cierre de
     mes (queda en el historial, el mes nuevo sin adjuntos); sin IndexedDB lo explica; contraste AA; 390 claro y 1280 oscuro
+  - (v3.3) ahorro: logo nuevo; recuadros de Ingresos/Gastos fijos/Variables llevan a su sección; hoja «Ahorro» (real con
+    signo, nota, validación, Deshacer), compras de moneda (validación, vista previa, lo escrito se conserva, quitar y
+    Deshacer, totales con meses anteriores); cierre con real y «Pasar el saldo» (historial con real, moneda y saldo; el mes
+    nuevo «Traés»; sin tildar no pasa); visor de comprobantes (PDF, descarga «2026-11 Luz de prueba.pdf», Abrir, zoom de
+    fotos, Volver); compresión de fotos a JPEG de 1800 px; contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -143,7 +148,7 @@ def new_page(b, w, h, theme=None, seed=None, fecha=None, init=None):
     if init: ctx.add_init_script(init)
     if fecha: ctx.clock.set_fixed_time(fecha)  # 'AAAA-MM-DDTHH:MM:SS' (hora local)
     # Google Fonts es el único recurso externo permitido (con respaldo del sistema): sin red, se responde vacío.
-    ctx.route(lambda u: not u.startswith('file:'), lambda r: r.fulfill(status=200, body='', content_type='text/css'))
+    ctx.route(lambda u: u.startswith('http'), lambda r: r.fulfill(status=200, body='', content_type='text/css'))
     page = ctx.new_page()
     errs = []
     page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
@@ -285,7 +290,7 @@ def doble_copia(b):
     ctx.close()
     # 6) Navegador sin IndexedDB: sigue andando solo con localStorage
     ctx = b.new_context(viewport={'width': 390, 'height': 844})
-    ctx.route(lambda u: not u.startswith('file:'), lambda r: r.fulfill(status=200, body='', content_type='text/css'))
+    ctx.route(lambda u: u.startswith('http'), lambda r: r.fulfill(status=200, body='', content_type='text/css'))
     ctx.add_init_script("Object.defineProperty(window, 'indexedDB', {get(){ return undefined; }})")
     page = ctx.new_page(); errs = []
     page.on('pageerror', lambda e: errs.append(str(e)))
@@ -2126,15 +2131,27 @@ def comprobantes(b):
         check(r == {'nombre': 'factura-prueba.pdf', 'tipo': 'application/pdf', 'n': len(PDF['buffer']), 'gasto': 'ga'}, f'{label}: el archivo está en IndexedDB {r}')
         check('Comprobante adjuntado' in txt(page, '#toast') and 'factura-prueba.pdf' in txt(page, '.sheet .adj-list') and 'PDF · 2 KB · 15/11' in txt(page, '.sheet .adj-list'), f'{label}: lista y aviso ({txt(page, ".sheet .adj-list")!r})')
         check(page.evaluate("document.activeElement && document.activeElement.dataset.adjVer") == a[0]['id'], f'{label}: el foco queda en «Ver» del nuevo')
-        with page.expect_popup() as pop:
-            page.click(f'.sheet [data-adj-ver="{a[0]["id"]}"]')
-        check(pop.value.url.startswith('blob:'), f'{label}: «Ver» abre el archivo ({pop.value.url[:30]})'); pop.value.close()
         page.click('#toast-undo'); page.wait_for_timeout(400)
         check('adj' not in st(page, 'ga') and page.evaluate(ADJ_READ, a[0]['id']) is None and page.locator('.sheet .adj-list').count() == 0, f'{label}: Deshacer el adjunto lo quita y borra el archivo')
         page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400)
         page.set_input_files('.sheet #adj-file', files=[PNG]); page.wait_for_timeout(400)
         a = st(page, 'ga')['adj']
         check([x['nombre'] for x in a] == ['factura-prueba.pdf', 'foto-ticket.png'] and 'Imagen · 3 KB' in txt(page, '.sheet .adj-list') and 'Adjuntar otro' in txt(page, '.sheet .adj-add'), f'{label}: dos comprobantes')
+        # visor dentro de la app (v3.3): PDF con descarga ordenada y «Abrir»; foto con zoom; «Volver» a la hoja del gasto
+        page.click(f'.sheet [data-adj-ver="{a[0]["id"]}"]'); page.wait_for_selector('.sheet .vis')
+        check(txt(page, '#sheet-title') == 'Comprobante de Luz de prueba' and (page.get_attribute('.sheet .vis-pdf', 'src') or '').startswith('blob:'), f'{label}: visor del PDF dentro de la app')
+        with page.expect_download() as dl:
+            page.click('.sheet .actions button:has-text("Descargar")')
+        check(dl.value.suggested_filename == '2026-11 Luz de prueba.pdf', f'{label}: descarga con nombre ordenado ({dl.value.suggested_filename})')
+        with page.expect_popup() as pop:
+            page.click('.sheet .actions button:has-text("Abrir")')
+        check(pop.value.url.startswith('blob:') and page.locator('.sheet .vis').count() == 1, f'{label}: «Abrir» lo abre en otra pestaña y el visor sigue'); pop.value.close()
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet #adj-bloque')
+        page.click(f'.sheet [data-adj-ver="{a[1]["id"]}"]'); page.wait_for_selector('.sheet #vis-foto')
+        check(page.inner_text('.sheet #vis-z') == '100 %' and page.is_disabled('.sheet [data-z="-1"]'), f'{label}: foto al 100 %')
+        page.click('.sheet [data-z="1"]'); page.click('.sheet [data-z="1"]')
+        check(page.inner_text('.sheet #vis-z') == '200 %' and page.evaluate("document.querySelector('#vis-foto').style.width") == '200%', f'{label}: zoom con +')
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet #adj-bloque')
         page.mouse.move(5, 5); page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)  # sin el puntero encima del «Deshacer» del aviso
         check(not malos, f'{label}: contraste AA en la hoja con comprobantes {malos[:3]}')
         page.screenshot(path=str(SHOTS / f'comprobantes-hoja-{w}-{theme}.png'))
@@ -2172,6 +2189,104 @@ def comprobantes(b):
     check('no deja guardar archivos' in page.inner_text('.sheet #adj-bloque') and page.locator('.sheet #adj-file').count() == 0, 'sin IndexedDB lo explica y no ofrece adjuntar')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def ahorro(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    gs = [{'id': 'ga', 'nombre': 'Alquiler de prueba', 'estimado': 300000, 'categoria': 'hogar', 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 1000000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}},
+                        'movimientos': [{'id': 'm1', 'desc': 'Súper', 'monto': 100000, 'categoria': 'comida', 'fecha': '2026-11-05', 'ts': 1}],
+                        'ahorro': 'roto', 'traes': {'monto': 'x'}},
+            'history': [{'mesLabel': 'Octubre 2026', 'ingresos': 900000, 'gastos': 700000, 'ahorro': 200000, 'guardado': '2026-11-01', 'monedas': [{'id': 'h1', 'moneda': 'USD', 'cantidad': 100, 'cotizacion': 1000, 'fecha': '2026-10-20', 'nota': ''}]}],
+            'meta': {'schemaVersion': 4, 'appVersion': '3.2', 'vistoNovedades': ['3.3'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'ahorro {w} {theme}'
+        print(f'\n== Ahorro real, moneda y saldo (v3.3) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        c = get(page, 'current')
+        check('ahorro' not in c and 'traes' not in c, f'{label}: datos inválidos de ahorro se limpian')
+        check(page.locator('.appbar .logo svg').count() == 1 and '$' not in page.inner_text('.appbar .logo'), f'{label}: logo nuevo (sin el signo $)')
+        check('ahorro proyectado' in txt(page, '.hero-main').lower() and '$ 600.000' in txt(page, '.hero-main'), f'{label}: arranca con el proyectado')
+        # recuadros que llevan a cada sección
+        page.click('.hero [data-act=ir][data-f=fijos]'); page.wait_for_timeout(200)
+        check(page.get_attribute('.nav [data-tab=fijos]', 'aria-current') == 'page' and page.locator('#app [data-key=g-ga]').count() == 1, f'{label}: «Gastos fijos» lleva a la lista')
+        page.click('.hero [data-act=ir][data-f=movimientos]'); page.wait_for_timeout(200)
+        check(page.get_attribute('.nav [data-tab=movimientos]', 'aria-current') == 'page', f'{label}: «Variables» lleva a Movimientos')
+        page.click('.hero [data-act=ir][data-f=ingresos]'); page.wait_for_timeout(600)
+        check(page.get_attribute('.nav [data-tab=resumen]', 'aria-current') == 'page' and page.evaluate("document.activeElement.dataset.act") == 'add-ingreso', f'{label}: «Ingresos» lleva a la tarjeta de ingresos')
+        # hoja de ahorro
+        page.click('.hero [data-act=ahorro]'); page.wait_for_selector('.sheet [name=real]')
+        check('$ 600.000' in txt(page, '.sheet .summary-box') and 'USD 100' in txt(page, '.sheet .ah-tot'), f'{label}: hoja con el proyectado y el total de meses anteriores')
+        page.fill('.sheet [name=real]', 'abc'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=real]', 'aria-invalid') == 'true' and 'ahorro' not in get(page, 'current'), f'{label}: con letras no guarda')
+        page.fill('.sheet [name=real]', '550.000'); page.fill('.sheet [name=nota]', 'nota inventada')
+        page.click('.sheet #ir-moneda'); page.wait_for_selector('.sheet [name=cantidad]')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=cantidad]', 'aria-invalid') == 'true', f'{label}: moneda sin cantidad no guarda')
+        page.fill('.sheet [name=cantidad]', '200'); page.fill('.sheet [name=cotizacion]', '1.500'); page.wait_for_timeout(100)
+        check('$ 300.000' in txt(page, '.sheet #mon-prev'), f'{label}: vista previa en pesos')
+        page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet #ir-moneda')
+        check(page.input_value('.sheet [name=real]') == '550.000' and page.input_value('.sheet [name=nota]') == 'nota inventada', f'{label}: lo escrito se conserva al volver')
+        check('USD 200' in txt(page, '.sheet .ah-list') and 'USD 300' in txt(page, '.sheet .ah-tot') and '$ 250.000' in txt(page, '.sheet #ah-pasa'), f'{label}: compra listada, total y lo que pasa ({txt(page, ".sheet #ah-pasa")!r})')
+        page.mouse.move(5, 5); page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de ahorro {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'ahorro-hoja-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        a = get(page, 'current')['ahorro']
+        check(a['real'] == 550000 and a['nota'] == 'nota inventada' and [(m['moneda'], m['cantidad'], m['cotizacion']) for m in a['monedas']] == [('USD', 200, 1500)], f'{label}: guardado {a}')
+        check('ahorro real' in txt(page, '.hero-main').lower() and '$ 550.000' in txt(page, '.hero-main') and 'Proyectado $ 600.000' in txt(page, '.hero-main') and 'USD 200' in txt(page, '.hero-main'), f'{label}: arriba se ve el real ({txt(page, ".hero-main")!r})')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(get(page, 'current')['ahorro'].get('real') == '' , f'{label}: Deshacer vuelve al proyectado')
+        page.click('.hero [data-act=ahorro]'); page.wait_for_selector('.sheet [name=real]')
+        page.fill('.sheet [name=real]', '−20.000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(get(page, 'current')['ahorro']['real'] == -20000 and 'neg' in page.get_attribute('.hero-num', 'class'), f'{label}: ahorro negativo con signo menos')
+        page.click('.hero [data-act=ahorro]'); page.wait_for_selector('.sheet [data-quitar-mon]')
+        page.click('.sheet [data-quitar-mon]'); page.wait_for_timeout(300)
+        check(get(page, 'current')['ahorro'].get('monedas') == [] and page.locator('.sheet [data-quitar-mon]').count() == 0, f'{label}: quitar la compra')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(len(get(page, 'current')['ahorro']['monedas']) == 1, f'{label}: Deshacer la compra quitada')
+        page.fill('.sheet [name=real]', '550000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'ahorro-resumen-{w}-{theme}.png'))
+        page.reload(); page.wait_for_selector('.hero')
+        check('$ 550.000' in txt(page, '.hero-main'), f'{label}: se recuerda al recargar')
+        # cierre: el real y el saldo pasan
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet [name=pasar]')
+        check(page.input_value('.sheet [name=real]') == '550.000' and '$ 250.000' in txt(page, '.sheet #cierre-pasa-d'), f'{label}: el cierre muestra el saldo ({txt(page, ".sheet #cierre-pasa-d")!r})')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        h0 = get(page, 'history')[0]; c = get(page, 'current')
+        check(h0['ahorro'] == 550000 and h0['ahorroProyectado'] == 600000 and h0['ahorroReal'] == 550000 and h0['pasa'] == 250000 and h0['monedas'][0]['cantidad'] == 200, f'{label}: historial con real, moneda y saldo {h0}')
+        check(c['mesLabel'] == 'Diciembre 2026' and c['traes'] == {'monto': 250000, 'de': 'Noviembre 2026'} and 'ahorro' not in c, f'{label}: el mes nuevo trae el saldo {c.get("traes")}')
+        check('Traés $ 250.000 de noviembre' in txt(page, '.hero-main'), f'{label}: «Traés» arriba ({txt(page, ".hero-main")!r})')
+        check(page.evaluate("totals().traes") == 250000 and page.evaluate("totals().ahorro") == 700000, f'{label}: el saldo no se mezcla con el ahorro del mes')
+        page.click('.nav [data-tab=historial]'); page.wait_for_timeout(200)
+        check('USD 300' in txt(page, '#app'), f'{label}: historial con la moneda total')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el historial {malos[:3]}')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    # sin pasar el saldo
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet [name=pasar]')
+    page.uncheck('.sheet [name=pasar]'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+    check('traes' not in get(page, 'current') and get(page, 'history')[0]['ahorro'] == 600000 and 'pasa' not in get(page, 'history')[0], 'sin tildar «Pasar el saldo» no se arrastra y el historial usa el proyectado')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    # compresión de fotos (v3.3)
+    print('\n== Compresión de fotos (v3.3)')
+    import io, random
+    from PIL import Image
+    im = Image.effect_noise((2400, 1600), 60).convert('RGB'); buf = io.BytesIO(); im.save(buf, 'PNG'); big = buf.getvalue()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+    page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #adj-file')
+    page.set_input_files('.sheet #adj-file', files=[{'name': 'foto-grande.png', 'mimeType': 'image/png', 'buffer': big}]); page.wait_for_selector('.sheet .adj-list', timeout=15000); page.wait_for_timeout(300)
+    a = get(page, 'current')['gastos']['ga']['adj'][0]
+    check(a['tipo'] == 'image/jpeg' and a['nombre'] == 'foto-grande.jpg' and a['tam'] < len(big) / 2, f'foto comprimida a JPEG ({len(big)} → {a["tam"]} bytes)')
+    check('se achicó' in page.inner_text('.sheet #adj-msg'), 'avisa que se achicó')
+    dims = page.evaluate("(async()=>{ const r=await adjGet('%s'); const b=await createImageBitmap(new Blob([r.datos],{type:r.tipo})); return [b.width,b.height]; })()" % a['id'])
+    check(dims == [1800, 1200], f'lado mayor 1800 px {dims}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2191,7 +2306,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
