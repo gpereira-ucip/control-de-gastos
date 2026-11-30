@@ -158,6 +158,22 @@ button{cursor:pointer}
 .parc-list li span{color:var(--muted);min-width:42px}
 .parc-list li b{flex:1}
 .parc-vacio{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.adj{grid-column:1/-1;padding:10px 12px;border-radius:11px;background:color-mix(in srgb,var(--primary) 5%,var(--surface-2));font-size:13px}
+.adj-h{display:flex;flex-direction:column;gap:1px;margin-bottom:8px}
+.adj-h span{color:var(--muted);font-size:12.5px}
+.adj-list{list-style:none;margin:0 0 8px;padding:0}
+.adj-list li{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);min-width:0}
+.adj-list li:first-child{border-top:none}
+.adj-n{flex:1;min-width:0;display:flex;flex-direction:column}
+.adj-n b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adj-n small{color:var(--muted);font-size:12px}
+.adj svg,.tag svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.tag svg{width:12px;height:12px;vertical-align:-2px;margin-right:2px}
+.adj-add{position:relative;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border);color:var(--primary);font-weight:700;font-size:13.5px;cursor:pointer}
+.adj-add:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+.adj-msg{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.adj-msg:empty{display:none}
+.adj-msg.err{color:var(--neg)}
 .sug.parc{align-items:center}
 .sug.parc .link{white-space:nowrap;flex:none}
 .prov-bar{height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-top:10px}
@@ -528,8 +544,13 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.1';
+const VERSION = '3.2';
 const CHANGELOG = [
+  {v:'3.2', fecha:'30 nov 2026', items:[
+    'Nuevo: comprobantes. Abrí un gasto fijo y tocá «Adjuntar comprobante» para guardar la foto o el PDF del pago de este mes (en el celular podés sacar la foto en el momento).',
+    'Cada comprobante se puede ver o quitar (con Deshacer), y la fila del gasto muestra un clip con la cantidad.',
+    'Los archivos quedan guardados dentro de la app en este dispositivo. Todavía no viajan en el respaldo: eso llega en una próxima versión. Al cerrar el mes, la referencia queda en el historial.'
+  ]},
   {v:'3.1', fecha:'29 nov 2026', items:[
     'Nuevo: pagos parciales. Si pagás un gasto fijo en partes, abrí el gasto y tocá «Registrar un pago parcial»: anotás cuánto y qué día, y ves lo pagado y lo que falta.',
     'La fila del gasto muestra «Parcial · falta $…», y lo pagado en partes ya cuenta en «Pagado» y «Pendiente» del Resumen, en el aviso de vencimientos y en el calendario.',
@@ -814,7 +835,7 @@ function newMonth(config, mesLabel){
    Al abrir, gana la copia con 'rev' más nueva (empate o sin marcas: localStorage, la de siempre),
    y la otra se vuelve a sincronizar. Si IndexedDB no está disponible, se sigue solo con localStorage. */
 const PREFIX = 'control-mensual:';
-const IDB_NAME = 'control-mensual', IDB_STORE = 'kv';
+const IDB_NAME = 'control-mensual', IDB_STORE = 'kv', IDB_ADJ = 'adj', IDB_VER = 2; // v3.2: almacén 'adj' para comprobantes (no se lee al abrir)
 const store = {cache:{}, idb:null, modo:'local', recuperado:null};
 function idbOpen(){
   return new Promise(res=>{
@@ -822,8 +843,10 @@ function idbOpen(){
     setTimeout(()=>fin(null), 2500);
     try{
       if(!window.indexedDB) return fin(null);
-      const rq=indexedDB.open(IDB_NAME,1);
-      rq.onupgradeneeded=()=>{ try{ rq.result.createObjectStore(IDB_STORE); }catch(e){} };
+      const rq=indexedDB.open(IDB_NAME,IDB_VER);
+      rq.onupgradeneeded=()=>{ const db=rq.result;
+        try{ if(!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE); }catch(e){}
+        try{ if(!db.objectStoreNames.contains(IDB_ADJ)) db.createObjectStore(IDB_ADJ); }catch(e){} };
       rq.onsuccess=()=>{ const db=rq.result; db.onversionchange=()=>{ db.close(); store.idb=null; }; if(done) db.close(); fin(db); };
       rq.onerror=()=>fin(null); rq.onblocked=()=>fin(null);
     }catch(e){ fin(null); }
@@ -968,7 +991,7 @@ function normalize(){
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
-  Object.values(current.gastos).forEach(limpiarPagos);
+  Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); });
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; });
   if(!Array.isArray(hist)) hist=[];
 }
@@ -1064,6 +1087,9 @@ const IC = {
   moon:'<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>',
   lock:'<path d="M6 11h12v9H6zM8 11V8a4 4 0 018 0v3"/>',
   reset:'<path d="M4 4v6h6M20 12a8 8 0 01-14.9 4M4 12a8 8 0 0114.9-4"/>',
+  clip:'<path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.5-8.5a3.3 3.3 0 014.7 4.7l-8.5 8.5a1.7 1.7 0 01-2.4-2.4l7.8-7.8"/>',
+  doc:'<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h4"/>',
+  image:'<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 16l-5-5-9 8.5"/>',
   card:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>',
   bell:'<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5a2 2 0 004 0"/>',
   target:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
@@ -1135,6 +1161,98 @@ function limpiarPagos(st){
   st.pagos=st.pagos.filter(q=>q && Number(q.monto)>0).map(q=>({id:String(q.id||uid()), monto:Number(q.monto), fecha:/^\d{4}-\d{2}-\d{2}$/.test(q.fecha)?q.fecha:todayISO()}));
   if(!st.pagos.length) delete st.pagos;
 }
+/* Comprobantes (v3.2): el archivo vive solo en IndexedDB (almacén 'adj', clave = id; {nombre, tipo, datos:ArrayBuffer, gasto, mes, fecha});
+   en el mes va solo la referencia current.gastos[id].adj = [{id, nombre, tipo, tam, fecha}] (opcional; newMonth no la copia y al cerrar
+   el mes queda en hist[].detalle.adjuntos). Sin cambio de esquema. */
+const ADJ_MAX = 15*1024*1024;
+const adjDe = st => Array.isArray(st?.adj) ? st.adj : [];
+function limpiarAdj(st){
+  if(!st || typeof st!=='object' || st.adj===undefined) return;
+  if(!Array.isArray(st.adj)){ delete st.adj; return; }
+  st.adj=st.adj.filter(a=>a && typeof a.id==='string' && a.id).map(a=>({id:a.id, nombre:String(a.nombre||'comprobante').slice(0,120), tipo:String(a.tipo||''), tam:Number(a.tam)||0, fecha:/^\d{4}-\d{2}-\d{2}$/.test(a.fecha)?a.fecha:todayISO()}));
+  if(!st.adj.length) delete st.adj;
+}
+const adjDisponible = () => !!(store.idb && store.idb.objectStoreNames.contains(IDB_ADJ));
+function adjOp(modo, fn){
+  if(!adjDisponible()) return Promise.resolve(null);
+  return new Promise(res=>{
+    try{ const tx=store.idb.transaction(IDB_ADJ,modo), rq=fn(tx.objectStore(IDB_ADJ)); let out=true;
+      if(rq) rq.onsuccess=()=>{ out=rq.result===undefined?true:rq.result; };
+      tx.oncomplete=()=>res(out); tx.onerror=tx.onabort=()=>res(null);
+    }catch(e){ res(null); }
+  });
+}
+const adjPut = (id, v) => adjOp('readwrite', os=>os.put(v,id));
+const adjGet = id => adjOp('readonly', os=>os.get(id)).then(r=>r && r.datos ? r : null);
+const adjDel = id => adjOp('readwrite', os=>os.delete(id));
+function adjEnUso(aid){
+  if(Object.values(current?.gastos||{}).some(st=>adjDe(st).some(a=>a.id===aid))) return true;
+  return (hist||[]).some(h=>Object.values(h?.detalle?.adjuntos||{}).some(g=>Array.isArray(g?.l) && g.l.some(a=>a.id===aid)));
+}
+// Al quitar (o borrar un gasto) el archivo se borra recién cuando ya no se puede deshacer.
+function adjPurgarLuego(ids){ if(!ids.length) return; setTimeout(()=>{ ids.forEach(i=>{ if(!adjEnUso(i)) adjDel(i); }); }, UNDO_MS+1500); }
+function adjDelMes(){
+  const out={}; gastosDelMes().forEach(x=>{ const l=adjDe(current.gastos[x.id]); if(l.length) out[x.id]={nombre:x.nombre, l:l.map(a=>({...a}))}; });
+  return Object.keys(out).length ? out : undefined;
+}
+const esPDF = (tipo, nombre) => tipo==='application/pdf' || /\.pdf$/i.test(nombre||'');
+const tamTxt = n => n>=1048576 ? `${(n/1048576).toFixed(1).replace('.',',')} MB` : `${Math.max(1,Math.round(n/1024))} KB`;
+function adjBloque(x, s){
+  const l=adjDe(s);
+  if(!adjDisponible()) return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>Comprobantes</b><span>Este navegador no deja guardar archivos dentro de la app${l.length?` (hay ${l.length} anotado${l.length>1?'s':''} desde otro lado)`:''}. Probá abriéndola en Chrome o instalada.</span></div></div>`;
+  return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>Comprobantes</b><span>Foto o PDF del pago de este mes. Se guarda al instante en este dispositivo.</span></div>
+    ${l.length?`<ul class="adj-list" aria-label="Comprobantes de ${esc(x.nombre)}">${l.map(a=>`<li data-adj="${esc(a.id)}">${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)} · ${esc(fechaCorta(a.fecha))}</small></span><button type="button" class="link" data-adj-ver="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-adj-quitar="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>`:''}
+    <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':'Adjuntar comprobante'}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label>
+    <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p></div>`;
+}
+function adjRefrescar(form, id, foco){
+  const b=form.querySelector('#adj-bloque'), x=config.gastos.find(g=>g.id===id); if(!b || !x) return;
+  const msg=b.querySelector('#adj-msg'), m=msg?{t:msg.textContent, c:msg.className}:null;
+  b.outerHTML=adjBloque(x, current.gastos[id]||{}); adjEnlazar(form, id);
+  const nm=form.querySelector('#adj-msg'); if(nm && m){ nm.textContent=m.t; nm.className=m.c; }
+  if(foco) (form.querySelector(foco) || form.querySelector('#adj-file'))?.focus({preventScroll:true});
+}
+function adjMsg(form, t, err){ const m=form.querySelector('#adj-msg'); if(m){ m.textContent=t; m.className='adj-msg'+(err?' err':''); } }
+async function adjVer(form, aid){
+  const r=await adjGet(aid);
+  if(!r){ adjMsg(form, 'Ese archivo no está en este dispositivo (se adjuntó en otro, o se borraron los datos del navegador).', true); return; }
+  const url=URL.createObjectURL(new Blob([r.datos],{type:r.tipo||'application/octet-stream'}));
+  const w=window.open(url,'_blank');
+  if(!w){ const a=document.createElement('a'); a.href=url; a.download=r.nombre||'comprobante'; document.body.appendChild(a); a.click(); a.remove(); adjMsg(form, 'Se descargó el archivo para que lo abras.'); }
+  setTimeout(()=>URL.revokeObjectURL(url), 120000);
+}
+function adjEnlazar(form, id){
+  const inp=form.querySelector('#adj-file');
+  if(inp) inp.onchange=async()=>{
+    const file=inp.files && inp.files[0]; inp.value=''; if(!file) return;
+    const pdf=esPDF(file.type,file.name), img=/^image\//.test(file.type);
+    if(!pdf && !img){ adjMsg(form, 'Elegí una foto o un PDF.', true); return; }
+    if(file.size>ADJ_MAX){ adjMsg(form, `El archivo pesa ${tamTxt(file.size)}: el máximo es ${tamTxt(ADJ_MAX)}.`, true); return; }
+    if(!file.size){ adjMsg(form, 'El archivo está vacío.', true); return; }
+    adjMsg(form, 'Guardando…');
+    let datos; try{ datos=await file.arrayBuffer(); }catch(e){ adjMsg(form, 'No se pudo leer el archivo. Probá de nuevo.', true); return; }
+    const aid='a'+uid()+uid(), tipo=pdf?'application/pdf':file.type, a={id:aid, nombre:String(file.name||'comprobante').slice(0,120), tipo, tam:file.size, fecha:todayISO()};
+    const ok=await adjPut(aid, {nombre:a.nombre, tipo, datos, gasto:id, mes:current.mesLabel, fecha:a.fecha});
+    if(!ok){ adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return; }
+    const st=current.gastos[id], cur=current; if(!st){ adjDel(aid); adjMsg(form, 'Ese gasto ya no está.', true); return; }
+    (st.adj ||= []).push(a); await saveAll(); render();
+    adjMsg(form, `Listo: «${a.nombre}» quedó adjuntado.`); adjRefrescar(form, id, `[data-adj-ver="${aid}"]`);
+    toast('Comprobante adjuntado', async()=>{
+      const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+      t.adj=adjDe(t).filter(q=>q.id!==aid); if(!t.adj.length) delete t.adj; await saveAll(); render(); adjDel(aid);
+      if(sheetActual?.form===form){ adjMsg(form, ''); adjRefrescar(form, id); } toast('Comprobante quitado'); });
+  };
+  form.querySelectorAll('[data-adj-ver]').forEach(b=>b.onclick=()=>adjVer(form, b.dataset.adjVer));
+  form.querySelectorAll('[data-adj-quitar]').forEach(b=>b.onclick=async()=>{
+    const st=current.gastos[id], cur=current, arr=adjDe(st), idx=arr.findIndex(q=>q.id===b.dataset.adjQuitar); if(idx<0) return;
+    const [a]=arr.splice(idx,1); if(!arr.length) delete st.adj; await saveAll(); render();
+    adjMsg(form, ''); adjRefrescar(form, id, '#adj-file'); adjPurgarLuego([a.id]);
+    toast('Comprobante quitado', async()=>{
+      const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+      reinsertar(t.adj ||= [], idx, a); await saveAll(); render();
+      if(sheetActual?.form===form) adjRefrescar(form, id); toast('Comprobante recuperado'); });
+  });
+}
 const fechaCorta = iso => { const p=String(iso||'').split('-'); return p.length===3 ? `${+p[2]}/${+p[1]}` : ''; };
 function realesPrevios(id, n=3){ const out=[]; for(const h of hist){ const r=h?.detalle?.reales; if(r && r[id]!=null && Number(r[id])>0){ out.push({mes:h.mesLabel, v:Number(r[id])}); if(out.length>=n) break; } } return out; }
 function estimadoSugerido(id){ const l=realesPrevios(id,3); if(!l.length) return null; return {n:l.length, v:Math.round(l.reduce((a,o)=>a+o.v,0)/l.length), meses:l.map(o=>o.mes)}; }
@@ -1157,7 +1275,7 @@ function gastoRow(x){
     <button class="check" data-act="toggle-gasto" data-id="${x.id}" aria-pressed="${!!s.pagado}" aria-label="${esc(x.nombre)}: pagado">${svg('check')}</button>
     <div class="row-main" data-act="edit-gasto" data-id="${x.id}" role="button" tabindex="0" aria-label="Editar ${esc(x.nombre)}, ${money(v)}${s.pagado?', pagado':''}">
       <div class="row-title">${esc(x.nombre)}</div>
-      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(p=>p>0&&!s.pagado?`<span class="tag warn" title="Pagaste ${money(p)} de ${money(v)}">Parcial · falta ${money(faltaDe(x,s))}</span>`:'')(sumaParciales(s))}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
+      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(p=>p>0&&!s.pagado?`<span class="tag warn" title="Pagaste ${money(p)} de ${money(v)}">Parcial · falta ${money(faltaDe(x,s))}</span>`:'')(sumaParciales(s))}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${(n=>n?`<span class="tag" title="${n===1?'Con comprobante':n+' comprobantes'}">${svg('clip')}<span class="sr-only">Comprobantes: </span>${n}</span>`:'')(adjDe(s).length)}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
     </div>
     <div class="row-amt" data-act="edit-gasto" data-id="${x.id}" aria-hidden="true"><div class="amt">${money(v)}</div><div class="amt-sub">${sub}</div></div>
   </div>`;
@@ -1985,7 +2103,7 @@ function sheetGasto(id){
   const actions=[];
   if(id) actions.push({label:'Eliminar',cls:'danger',fn:async()=>{
     const idx=config.gastos.findIndex(g=>g.id===id), item=config.gastos[idx], st=current.gastos[id], cfg=config, cur=current;
-    config.gastos=config.gastos.filter(g=>g.id!==id); delete current.gastos[id]; await saveAll(); render();
+    config.gastos=config.gastos.filter(g=>g.id!==id); delete current.gastos[id]; await saveAll(); render(); adjPurgarLuego(adjDe(st).map(a=>a.id));
     toast('Gasto eliminado', async()=>{
       if(config!==cfg || !item){ toast('Ya no se puede deshacer'); return; }
       reinsertar(config.gastos, idx, item);
@@ -2021,6 +2139,7 @@ function sheetGasto(id){
     <div class="field" id="f-real"><label>Real este mes</label><input class="inp money" name="real" inputmode="decimal" value="${numStr(s.real)}" placeholder="${numStr(x.estimado)||'$ 0'}"></div>
     <p class="aum-hint" id="aum-hint" aria-live="polite"></p>
     ${id && tocaEn(x, mesCal()[0]) ? parcBloque(x, s) : ''}
+    ${id && tocaEn(x, mesCal()[0]) ? adjBloque(x, s) : ''}
     ${id && s.pagado ? `<div class="field"><label>Pagado el</label><input class="inp" type="date" name="fechaPago" value="${esc(s.fechaPago||'')}"></div>` : ''}
     <label class="chk-line"><input type="checkbox" name="debito" ${x.debito===true?'checked':''}><span><b>Débito automático</b><span>Cuando pase el día de vencimiento, la app te pregunta si se debitó y, si confirmás, lo marca como pagado.</span></span></label>
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota)}" placeholder="Opcional"></div>
@@ -2029,6 +2148,7 @@ function sheetGasto(id){
   const f=sheetActual?.form;
   if(f){ const upd=()=>{ frecBloque(f); gcalBloque(f,id); aumBloque(f,x,id); }; upd(); f.addEventListener('input',upd); f.addEventListener('change',upd);
     const ip=f.querySelector('#ir-parc'); if(ip) ip.onclick=()=>sheetParcial(id);
+    if(id) adjEnlazar(f, id);
     const us=f.querySelector('#usar-sug'); if(us) us.onclick=()=>{ const i=f.querySelector('[name=estimado]'); i.value=numStr(Number(us.dataset.v)); i.dispatchEvent(new Event('input',{bubbles:true})); i.focus(); }; }
 }
 /* Pagos parciales (v3.1): bloque en la hoja del gasto y hoja propia. */
@@ -2177,6 +2297,7 @@ function sheetCerrar(){
     actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Cerrar mes',primary:true,fn:async()=>{
       hist.unshift({mesLabel:current.mesLabel, ingresos:t.ingresos, gastos:t.gastos, ahorro:t.ahorro, guardado:new Date().toISOString(),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
+          adjuntos:adjDelMes(),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       current=newMonth(config,next); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`);
     }}]});

@@ -107,6 +107,11 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
     en «Pagado/Pendiente» del Resumen y en el aviso de vencimientos; al completar se tilda solo con la fecha del último
     pago; Quitar (vuelve a pendiente) y Deshacer; datos con `pagos` inválidos se limpian; recarga; mes nuevo sin pagos;
     contraste AA; 390 claro y 1280 oscuro
+  - (v3.2) comprobantes (fecha fija): base interna v1 (solo 'kv') pasa a v2 con el almacén 'adj' sin perder datos;
+    referencias inválidas se limpian; bloque solo en gastos que tocan; adjuntar PDF y foto (archivo en IndexedDB,
+    referencia en el mes, toast con Deshacer), Ver abre el archivo, tipo no permitido y archivo de más de 15 MB con
+    mensaje; Quitar con Deshacer y borrado del archivo al vencer; clip con cantidad en la fila; recarga; cierre de
+    mes (queda en el historial, el mes nuevo sin adjuntos); sin IndexedDB lo explica; contraste AA; 390 claro y 1280 oscuro
 Sale con código 1 si algo falla. Ampliar en cada corrida con lo nuevo.
 """
 import json, os, sys, pathlib
@@ -774,7 +779,7 @@ def redibujo(b):
 def calendario(b):
     get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
     import datetime
-    hoy = datetime.date.today()
+    hoy = datetime.date.today().replace(day=15)  # fecha fija a mitad de mes: el último día del mes chocaba con «31 cae en el último día»
     MES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
     import calendar as pycal
     n = pycal.monthrange(hoy.year, hoy.month)[1]
@@ -792,7 +797,7 @@ def calendario(b):
     for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark'), (390, 844, 'dark'), (1280, 900, 'light')]:
         label = f'calendario {w} {theme}'
         print(f'\n== Calendario del mes (v2.0) {label}')
-        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed)
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=f'{hoy.isoformat()}T10:00:00')
         antes = get(page, 'config')
         page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
         check(page.get_attribute('[data-act=vista][data-f=lista]', 'aria-pressed') == 'true' and page.locator('.cal').count() == 0, f'{label}: la lista es la vista por defecto')
@@ -2056,6 +2061,117 @@ def parciales(b):
         check(all('pagos' not in v for v in get(page, 'current')['gastos'].values()), f'{label}: el mes nuevo arranca sin pagos parciales')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+ADJ_READ = """(k) => new Promise(res => { const rq = indexedDB.open('control-mensual');
+  rq.onsuccess = () => { const db = rq.result; try { const g = db.transaction('adj').objectStore('adj').get(k);
+    g.onsuccess = () => { db.close(); const r = g.result; res(r ? {nombre: r.nombre, tipo: r.tipo, n: r.datos.byteLength, gasto: r.gasto} : null); }; }
+    catch (e) { db.close(); res('error ' + e); } }; })"""
+
+def comprobantes(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, v, fr='mensual', mp=None): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': v, 'nota': '', 'frecuencia': fr, 'mesPago': mp, 'debito': False}
+    gs = [g('ga', 'Luz de prueba', 30000, 20), g('gb', 'Seguro de prueba', 90000, 5, 'anual', 2), g('gc', 'Agua de prueba', 8000, 25)]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False, 'adj': [{'nombre': 'sin id'}]}, 'gb': {'real': '', 'pagado': False},
+                        'gc': {'real': '', 'pagado': False, 'adj': [{'id': 'zz', 'nombre': 'viejo.pdf', 'tipo': 'application/pdf', 'tam': 2048, 'fecha': 'mal'}]}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 4, 'appVersion': '3.1', 'vistoNovedades': ['3.2'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    st = lambda page, i: get(page, 'current')['gastos'][i]
+    PDF = {'name': 'factura-prueba.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% archivo inventado para pruebas\n' * 40}
+    PNG = {'name': 'foto-ticket.png', 'mimeType': 'image/png', 'buffer': bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000') + b'\0' * 3000}
+    # base interna de la v3.1 (versión 1, solo 'kv') con los datos y localStorage vacío: se abre, se migra a v2 y no se pierde nada
+    print('\n== Comprobantes (v3.2): base interna v1 → v2')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    page.evaluate("""() => new Promise(res => { const datos = {}; for (const k of ['config','current','history','meta']) datos[k] = localStorage.getItem('control-mensual:' + k);
+      datos.rev = String(Date.now()); try { store.idb.close(); } catch (e) {}
+      const d = indexedDB.deleteDatabase('control-mensual'); d.onsuccess = d.onerror = d.onblocked = () => {
+        const rq = indexedDB.open('control-mensual', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+        rq.onsuccess = () => { const db = rq.result, tx = db.transaction('kv', 'readwrite'); for (const [k, v] of Object.entries(datos)) tx.objectStore('kv').put(v, k);
+          tx.oncomplete = () => { db.close(); localStorage.clear(); res(true); }; }; }; })""")
+    page.reload(); page.wait_for_selector('.hero')
+    info = page.evaluate("({v: store.idb && store.idb.version, s: store.idb && [...store.idb.objectStoreNames]})")
+    check(info['v'] == 2 and sorted(info['s']) == ['adj', 'kv'], f'base interna pasa a v2 con el almacén adj {info}')
+    check([x['id'] for x in get(page, 'config')['gastos']] == ['ga', 'gb', 'gc'] and get(page, 'current')['mesLabel'] == 'Noviembre 2026', 'los datos de la base v1 se recuperan completos')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'comprobantes {w} {theme}'
+        print(f'\n== Comprobantes (v3.2) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        c = get(page, 'current')['gastos']
+        check('adj' not in c['ga'] and c['gc'].get('adj') == [{'id': 'zz', 'nombre': 'viejo.pdf', 'tipo': 'application/pdf', 'tam': 2048, 'fecha': '2026-11-15'}], f'{label}: referencias inválidas se limpian {c["ga"]} {c["gc"]}')
+        check(get(page, 'meta')['schemaVersion'] == 4, f'{label}: sin cambio de esquema')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        check(txt(page, '#app [data-key=g-gc] .row-meta').find('Comprobantes: 1') >= 0 or page.locator('#app [data-key=g-gc] .tag[title="Con comprobante"]').count() == 1, f'{label}: clip en la fila con comprobante')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gb]'); page.wait_for_selector('.sheet')
+        check(page.locator('.sheet #adj-bloque').count() == 0, f'{label}: sin bloque si el gasto no toca este mes')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        # archivo que no está en este dispositivo
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gc]'); page.wait_for_selector('.sheet [data-adj-ver]')
+        page.click('.sheet [data-adj-ver]'); page.wait_for_timeout(200)
+        check('no está en este dispositivo' in txt(page, '.sheet #adj-msg'), f'{label}: avisa si el archivo no está ({txt(page, ".sheet #adj-msg")!r})')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #adj-bloque')
+        check('Adjuntar comprobante' in txt(page, '.sheet #adj-bloque') and page.locator('.sheet .adj-list').count() == 0, f'{label}: bloque vacío con «Adjuntar comprobante»')
+        page.set_input_files('.sheet #adj-file', files=[{'name': 'notas.txt', 'mimeType': 'text/plain', 'buffer': b'hola'}]); page.wait_for_timeout(200)
+        check('Elegí una foto o un PDF' in txt(page, '.sheet #adj-msg') and 'adj' not in st(page, 'ga'), f'{label}: rechaza otro tipo de archivo')
+        if w == 390:
+            page.set_input_files('.sheet #adj-file', files=[{'name': 'enorme.pdf', 'mimeType': 'application/pdf', 'buffer': b'0' * (16 * 1024 * 1024)}]); page.wait_for_timeout(300)
+            check('el máximo es 15,0 MB' in txt(page, '.sheet #adj-msg') and 'adj' not in st(page, 'ga'), f'{label}: rechaza más de 15 MB ({txt(page, ".sheet #adj-msg")!r})')
+        page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400)
+        a = st(page, 'ga').get('adj', [])
+        check(len(a) == 1 and a[0]['nombre'] == 'factura-prueba.pdf' and a[0]['tipo'] == 'application/pdf' and a[0]['tam'] == len(PDF['buffer']) and a[0]['fecha'] == '2026-11-15', f'{label}: referencia guardada {a}')
+        r = page.evaluate(ADJ_READ, a[0]['id']) if a else None
+        check(r == {'nombre': 'factura-prueba.pdf', 'tipo': 'application/pdf', 'n': len(PDF['buffer']), 'gasto': 'ga'}, f'{label}: el archivo está en IndexedDB {r}')
+        check('Comprobante adjuntado' in txt(page, '#toast') and 'factura-prueba.pdf' in txt(page, '.sheet .adj-list') and 'PDF · 2 KB · 15/11' in txt(page, '.sheet .adj-list'), f'{label}: lista y aviso ({txt(page, ".sheet .adj-list")!r})')
+        check(page.evaluate("document.activeElement && document.activeElement.dataset.adjVer") == a[0]['id'], f'{label}: el foco queda en «Ver» del nuevo')
+        with page.expect_popup() as pop:
+            page.click(f'.sheet [data-adj-ver="{a[0]["id"]}"]')
+        check(pop.value.url.startswith('blob:'), f'{label}: «Ver» abre el archivo ({pop.value.url[:30]})'); pop.value.close()
+        page.click('#toast-undo'); page.wait_for_timeout(400)
+        check('adj' not in st(page, 'ga') and page.evaluate(ADJ_READ, a[0]['id']) is None and page.locator('.sheet .adj-list').count() == 0, f'{label}: Deshacer el adjunto lo quita y borra el archivo')
+        page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400)
+        page.set_input_files('.sheet #adj-file', files=[PNG]); page.wait_for_timeout(400)
+        a = st(page, 'ga')['adj']
+        check([x['nombre'] for x in a] == ['factura-prueba.pdf', 'foto-ticket.png'] and 'Imagen · 3 KB' in txt(page, '.sheet .adj-list') and 'Adjuntar otro' in txt(page, '.sheet .adj-add'), f'{label}: dos comprobantes')
+        page.mouse.move(5, 5); page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)  # sin el puntero encima del «Deshacer» del aviso
+        check(not malos, f'{label}: contraste AA en la hoja con comprobantes {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'comprobantes-hoja-{w}-{theme}.png'))
+        page.click(f'.sheet [data-adj-quitar="{a[0]["id"]}"]'); page.wait_for_timeout(300)
+        check([x['nombre'] for x in st(page, 'ga')['adj']] == ['foto-ticket.png'] and 'Comprobante quitado' in txt(page, '#toast'), f'{label}: Quitar')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check([x['nombre'] for x in st(page, 'ga')['adj']] == ['factura-prueba.pdf', 'foto-ticket.png'] and page.locator('.sheet .adj-list li').count() == 2, f'{label}: Deshacer el quitar (vuelve a su lugar)')
+        if w == 390:
+            page.click(f'.sheet [data-adj-quitar="{a[1]["id"]}"]'); page.wait_for_timeout(300)
+            check(page.evaluate(ADJ_READ, a[1]['id']) is not None, f'{label}: el archivo sigue mientras se puede deshacer')
+            page.wait_for_timeout(8200)
+            check(page.evaluate(ADJ_READ, a[1]['id']) is None and page.evaluate(ADJ_READ, a[0]['id']) is not None, f'{label}: al vencer el Deshacer se borra solo el archivo quitado')
+            page.set_input_files('.sheet #adj-file', files=[PNG]); page.wait_for_timeout(400)
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        check(page.get_attribute('#app [data-key=g-ga] .tag[title="2 comprobantes"]', 'title') == '2 comprobantes', f'{label}: la fila muestra el clip con 2')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Gastos fijos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'comprobantes-lista-{w}-{theme}.png'), full_page=True)
+        page.reload(); page.wait_for_selector('.hero')
+        ids = [x['id'] for x in st(page, 'ga')['adj']]
+        check(len(ids) == 2 and all(page.evaluate(ADJ_READ, i) for i in ids), f'{label}: se recuerda al recargar')
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        h0 = get(page, 'history')[0]['detalle'].get('adjuntos', {})
+        check(set(h0) == {'ga', 'gc'} and h0['ga']['nombre'] == 'Luz de prueba' and [x['id'] for x in h0['ga']['l']] == ids, f'{label}: al cerrar el mes quedan en el historial {list(h0)}')
+        check(all('adj' not in v for v in get(page, 'current')['gastos'].values()) and page.evaluate(ADJ_READ, ids[0]) is not None, f'{label}: mes nuevo sin adjuntos y el archivo se conserva')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Comprobantes sin IndexedDB')
+    ctx = b.new_context(viewport={'width': 390, 'height': 844})
+    ctx.add_init_script("Object.defineProperty(window, 'indexedDB', {get(){ return undefined; }})")
+    page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(URL); page.wait_for_selector('.hero')
+    page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+    page.locator('#app .row-main[data-act=edit-gasto]').first.click(); page.wait_for_selector('.sheet #adj-bloque')
+    check('no deja guardar archivos' in page.inner_text('.sheet #adj-bloque') and page.locator('.sheet #adj-file').count() == 0, 'sin IndexedDB lo explica y no ofrece adjuntar')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2075,7 +2191,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
