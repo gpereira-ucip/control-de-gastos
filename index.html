@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<script>if('serviceWorker' in navigator&&location.protocol==='https:'){addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:'&&/github\.io$/.test(location.hostname)){addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
 <meta name="description" content="App para llevar los gastos e ingresos del mes, del hogar y del trabajo, con vencimientos y resumen. Los datos quedan solo en tu dispositivo.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Control Mensual · Gastos e ingresos del mes">
@@ -554,6 +554,7 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
 .mas-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;border:0;background:var(--accent,#0f766e);color:#fff;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.35)}.mas-btn svg{width:20px;height:20px}.mas-btn:active{transform:scale(.95)}
 .hero-fin{display:block;white-space:normal;font-size:13px;line-height:1.45;opacity:.92;margin-top:4px}.hero-fin b.neg{color:#fca5a5}
+.doc-card .doc-row{border-top:1px solid var(--line,#e5e7eb);padding:10px 0}.doc-row.pag{opacity:.6}.doc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.doc-pdf{font-size:13px;font-weight:600;color:var(--accent,#0f766e);text-decoration:none;display:inline-flex;gap:4px;align-items:center}.doc-pdf svg{width:16px;height:16px}.doc-m{display:flex;gap:10px;flex-wrap:wrap;font-size:17px;font-weight:700;margin:4px 0}.doc-usd{color:var(--accent,#0f766e)}.doc-n{font-size:12.5px;opacity:.8;margin:2px 0}.doc-est{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}.dchip{font-size:12px;padding:3px 8px;border-radius:999px;background:#e2e8f0;color:#1e293b}.dchip.ok{background:#dcfce7;color:#166534}.dchip.warn{background:#fef3c7;color:#92400e}.doc-cu ul{margin:0 0 6px;padding-left:18px;font-size:14px}.doc-h{margin:14px 0 4px;font-size:15px}
 .aj-card{border:1.5px solid var(--accent,#0f766e);border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px}.aj-card ul{margin:6px 0 10px;padding-left:18px}.aj-card li{margin:3px 0}.aj-b{display:flex;gap:8px;flex-wrap:wrap}
 .grid>*{min-width:0}.grid .card{overflow:hidden}
 </style>
@@ -580,8 +581,13 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.4';
+const VERSION = '3.5';
 const CHANGELOG = [
+  {v:'3.5', fecha:'1 dic 2026', items:[
+    'Si abrís la app como página privada de Claude, tus datos se guardan en tu nube privada y los ves igual en la PC y en el celular.',
+    'Nuevo recuadro «Lo que vino este mes»: los resúmenes de las tarjetas, las expensas y el colegio que llegan a tu correo, con el PDF, lo que hay que pagar en pesos y en dólares, la percepción del 30 % descontada y cuánto dejar en cada cuenta.',
+    'Cada monto dice si ya está actualizado o no; con «Actualizar» lo pasás al gasto. Todo queda en el Archivo, ordenado por mes.'
+  ]},
   {v:'3.4', fecha:'1 dic 2026', items:[
     'Arriba ahora dice «Dinero disponible»: lo que tenés (lo que traés más los ingresos del mes) menos lo que ya pagaste. Baja con cada pago. Debajo ves cuánto falta pagar y con cuánto terminarías el mes.',
     'En el Resumen el orden es: Ingresos, Gastos del mes y Distribución del gasto (antes «¿En qué se va la plata?»).',
@@ -1060,6 +1066,123 @@ function ajusteDicCard(){
   if(a.faltan.length) li.push('Agregar con monto 0, para que lo completes: '+a.faltan.map(f=>esc(f[1])).join(', ')+'.');
   return `<div class="aj-card"><b>Cambios que pediste</b><ul>${li.map(x=>`<li>${x}</li>`).join('')}</ul><div class="aj-b"><button class="btn primary" data-act="aj-si">Aplicar</button><button class="btn ghost" data-act="aj-no">Ahora no</button></div></div>`;
 }
+
+/* ---------- Nube privada y documentos del mes (v3.5, pedido de Gonzalo 01/12/2026) ----------
+   Solo funciona cuando la app corre como página privada de Claude (window.claude.use('db') responde).
+   En GitHub Pages no hace nada: la app sigue guardando solo en el navegador, como siempre.
+   Base de datos (reglas: solo el dueño lee y escribe):
+   - kv/meta {rev, partes}: rev = la misma marca de tiempo que guarda storeSetMany; partes = cuántos trozos tiene el historial.
+   - kv/config, kv/current {v: texto JSON}; kv/history-0..n {v: trozo del texto JSON del historial} (cada documento < 256 KiB).
+   - docs/<id>: lo que Claude lee de los mails cada mes. {mes:'AAAA-MM', clave, concepto, cuenta, pesos, usd, percepcion, vence:'AAAA-MM-DD', pdf:{id|url, nombre}, fuente, cargado}.
+   Nunca se pierde nada: antes de reemplazar los datos del navegador por los de la nube se guarda una copia interna
+   (clave «antes-de-nube-<rev>»), y gana siempre la versión más nueva (rev más alto). */
+const NUBE={db:null, est:'off', rev:0, docs:[], docsListos:false, t:null, subiendo:false, otra:false};
+const NUBE_TROZO=180000;
+function claudeUse(n, ms){ try{ if(!window.claude||typeof window.claude.use!=='function') return Promise.resolve(null);
+  return Promise.race([Promise.resolve(window.claude.use(n)).catch(()=>null), new Promise(r=>setTimeout(()=>r(null),ms||8000))]); }catch(e){ return Promise.resolve(null); } }
+async function nubeLeer(){
+  const d=NUBE.db, m=await d.doc('kv/meta').get(); if(!m.exists) return null;
+  const meta=m.data()||{}, out={rev:Number(meta.rev)||0};
+  for(const k of ['config','current']){ const x=await d.doc('kv/'+k).get(); if(x.exists) out[k]=String(x.data().v||''); }
+  let h=''; for(let i=0;i<(Number(meta.partes)||0);i++){ const x=await d.doc('kv/history-'+i).get(); if(!x.exists) return null; h+=String(x.data().v||''); }
+  if(meta.partes) out.history=h; return out;
+}
+async function nubeInit(){
+  const db=await claudeUse('db', 9000); if(!db) return;
+  NUBE.db=db; NUBE.est='conectando';
+  try{
+    const r=await nubeLeer(), revLocal=Number(store.cache.rev)||0;
+    const localTiene=['config','current','history'].some(k=>!!store.cache[k]);
+    if(r && r.config && r.rev>revLocal){
+      if(localTiene){ const copia={guardado:new Date().toISOString(), config:store.cache.config, current:store.cache.current, history:store.cache.history};
+        const k='antes-de-nube-'+revLocal; store.cache[k]=JSON.stringify(copia); lsSet(k,store.cache[k]); }
+      const ent=[['config',r.config],['current',r.current||''],['history',r.history||'[]'],['rev',String(r.rev)]].filter(([k,v])=>v!=='');
+      for(const [k,v] of ent){ store.cache[k]=v; lsSet(k,v); }
+      if(store.idb) await idbPut(ent);
+      NUBE.rev=r.rev; NUBE.traido=true;
+    } else { NUBE.rev=r?r.rev:0; NUBE.pendiente = localTiene && revLocal>NUBE.rev; }
+    NUBE.est='ok';
+  }catch(e){ NUBE.est='error'; }
+}
+function nubeEscuchar(){
+  if(NUBE.est!=='ok') return;
+  try{ NUBE.db.collection('docs').onSnapshot(q=>{ NUBE.docs=q.docs.map(d=>({id:d.id,...(d.data()||{})})); NUBE.docsListos=true; if(config) render(); }, ()=>{ NUBE.docsListos=true; }); }catch(e){}
+  try{ NUBE.db.doc('kv/meta').onSnapshot(m=>{ if(!m.exists||m.metadata.hasPendingWrites||NUBE.subiendo) return; const rv=Number((m.data()||{}).rev)||0;
+    if(rv>NUBE.rev && rv>(Number(store.cache.rev)||0) && !NUBE.otra){ NUBE.otra=true; render(); } }, ()=>{}); }catch(e){}
+}
+function nubeProgramar(){ if(NUBE.est!=='ok') return; clearTimeout(NUBE.t); NUBE.t=setTimeout(()=>nubeSubir().catch(()=>{}),1500); }
+async function nubeSubir(){
+  if(NUBE.est!=='ok') return; if(NUBE.subiendo){ nubeProgramar(); return; }
+  NUBE.subiendo=true;
+  try{
+    const d=NUBE.db, rev=Number(store.cache.rev)||Date.now(), h=JSON.stringify(hist), partes=Math.max(1,Math.ceil(h.length/NUBE_TROZO));
+    await d.doc('kv/config').set({v:JSON.stringify(config)});
+    await d.doc('kv/current').set({v:JSON.stringify(current)});
+    for(let i=0;i<partes;i++) await d.doc('kv/history-'+i).set({v:h.slice(i*NUBE_TROZO,(i+1)*NUBE_TROZO)});
+    await d.doc('kv/meta').set({rev, partes, app:VERSION, guardado:new Date().toISOString()});
+    NUBE.rev=rev; NUBE.pendiente=false;
+  }catch(e){ if(e && e.code==='quota_exceeded') toast('La nube está llena: descargá un respaldo'); }
+  finally{ NUBE.subiendo=false; }
+}
+/* Documentos del mes */
+const DOC_GASTO={'mc-nacion':/mastercard.*naci[oó]n/i,'visa-nacion':/visa.*naci[oó]n/i,'mc-ciudad':/mastercard.*ciudad/i,'visa-ciudad':/visa.*ciudad/i,'expensas':/expensas/i,'colegio':/colegio|english/i};
+const DOC_TARJ={'mc-nacion':0,'visa-nacion':1,'mc-ciudad':2,'visa-ciudad':3};
+const money2 = n => PRIV.on ? OCULTO : new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
+const usdTxt = n => PRIV.on ? OCULTO : 'U$S '+new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
+const mesClave = () => { const [m,y]=mesCal(); return `${y}-${String(m+1).padStart(2,'0')}`; };
+const docNum = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+// Lo que hay que pagar en pesos: si hay dólares, se descuenta la percepción (se pagan los U$S en dólares).
+const docAPagar = d => Math.round((docNum(d.pesos) - (docNum(d.usd)>0 ? docNum(d.percepcion) : 0))*100)/100;
+function docGasto(d){ const re=DOC_GASTO[d.clave]; if(!re) return null;
+  const n=DOC_TARJ[d.clave]; return (n!=null && config.gastos.find(g=>g.nombre===TARJETAS_4[n])) || config.gastos.find(g=>re.test(g.nombre||'')) || null; }
+function docsDelMes(){
+  const mk=mesClave(), porClave={};
+  NUBE.docs.filter(d=>typeof d.mes==='string' && d.mes<=mk && DOC_GASTO[d.clave]).forEach(d=>{ const o=porClave[d.clave]; if(!o || d.mes>o.mes || (d.mes===o.mes && String(d.cargado||'')>String(o.cargado||''))) porClave[d.clave]=d; });
+  return Object.values(porClave).sort((a,b)=>(a.vence||'9').localeCompare(b.vence||'9'));
+}
+function docPdf(d){ const p=d.pdf; if(!p||typeof p!=='object') return '';
+  const href = p.id && /^[\w.-]+$/.test(String(p.id)) ? '/_blob/'+p.id : (typeof p.url==='string' && p.url.startsWith('https://') ? p.url : '');
+  return href ? `<a class="doc-pdf" href="${esc(href)}" target="_blank" rel="noopener">${svg('doc')}PDF</a>` : ''; }
+function docsCard(){
+  if(NUBE.est!=='ok' || !NUBE.docsListos) return '';
+  const l=docsDelMes(); if(!l.length) return '';
+  const mk=mesClave(), cuentas={};
+  const filas=l.map(d=>{
+    const g=docGasto(d), st=g?current.gastos[g.id]:null, ap=docAPagar(d), viejo=d.mes<mk;
+    const ok = st && st.real!=='' && Math.abs(Number(st.real)-ap)<0.01, pagado=!!(st&&st.pagado);
+    if(!viejo && !pagado){ const c=d.cuenta||'Otros'; (cuentas[c] ||= {p:0,u:0}); cuentas[c].p+=ap; cuentas[c].u+=docNum(d.usd); }
+    const usd=docNum(d.usd)>0;
+    return `<div class="doc-row${pagado?' pag':''}"><div class="doc-top"><b>${esc(d.concepto||d.clave)}</b>${docPdf(d)}</div>
+      <div class="doc-m"><span>${money2(usd?ap:d.pesos)}</span>${usd?`<span class="doc-usd">+ ${usdTxt(d.usd)}</span>`:''}</div>
+      ${usd&&docNum(d.percepcion)>0?`<p class="doc-n">Resumen en pesos: ${money2(d.pesos)}. Si pagás los dólares en dólares, descontá la percepción del 30 % (${money2(d.percepcion)}). Revisalo en el resumen.</p>`:''}
+      <p class="doc-n">${d.vence?`Vence el ${esc(docFecha(d.vence))}. `:''}${viejo?`Todavía no llegó la de este mes: esta es la de ${esc(mesNombre(d.mes))}. `:''}${esc(d.fuente||'')}</p>
+      <div class="doc-est">${pagado?'<span class="dchip ok">Pagado</span>':!g?'<span class="dchip">No hay un gasto con ese nombre</span>':viejo?`<span class="dchip">Estimado: ${money(g.estimado)}</span>`:ok?'<span class="dchip ok">Monto actualizado</span>':`<span class="dchip warn">Monto aún no actualizado</span><span class="doc-n">Hoy figura ${money(st&&st.real!==''?st.real:g.estimado)}</span><button class="btn" data-act="doc-usar" data-id="${esc(d.id)}">Actualizar</button>`}</div></div>`;
+  }).join('');
+  const nPend=l.filter(d=>{ if(d.mes<mk) return false; const g=docGasto(d), st=g&&current.gastos[g.id]; return g && st && !st.pagado && !(st.real!=='' && Math.abs(Number(st.real)-docAPagar(d))<0.01); }).length;
+  const cu=Object.entries(cuentas).map(([c,v])=>`<li><b>${esc(c)}:</b> ${money2(v.p)}${v.u>0?` y ${usdTxt(v.u)}`:''}</li>`).join('');
+  return `<div class="card doc-card" id="docs-card"><div class="card-h"><div><h2>Lo que vino este mes</h2><span class="sub">Resúmenes y facturas leídos de tu correo</span></div><button class="btn ghost" data-act="doc-archivo">Archivo</button></div>
+    ${cu?`<div class="doc-cu"><p class="doc-n" style="margin:0 0 4px">Para dejar en cada cuenta (sin lo ya pagado):</p><ul>${cu}</ul></div>`:''}
+    ${filas}${nPend>1?`<button class="btn primary" data-act="doc-usar-todo" style="margin-top:10px">Actualizar los ${nPend} montos</button>`:''}</div>`;
+}
+function docFecha(iso){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso)); return m? `${Number(m[3])}/${Number(m[2])}` : String(iso); }
+function mesNombre(mk){ const m=/^(\d{4})-(\d{2})$/.exec(String(mk)); return m? MESES[Number(m[2])-1].toLowerCase()+' '+m[1] : String(mk); }
+function docUsar(d){
+  if(ajusteDicPendiente()?.tj) aplicarAjusteDic();
+  const g=docGasto(d); if(!g) return false; const st=current.gastos[g.id] ||= {real:'',pagado:false};
+  st.real=docAPagar(d); if(d.vence && !g.vence){ const dd=Number(String(d.vence).slice(8,10)); if(dd>0) g.vence=dd; } return true;
+}
+function sheetArchivo(){
+  const meses={}; NUBE.docs.filter(d=>typeof d.mes==='string').forEach(d=>{ (meses[d.mes] ||= []).push(d); });
+  const ks=Object.keys(meses).sort().reverse();
+  const body = ks.length ? ks.map(k=>`<h3 class="doc-h">${esc(mesNombre(k))}</h3>`+meses[k].sort((a,b)=>String(a.concepto).localeCompare(String(b.concepto))).map(d=>
+    `<div class="doc-row"><div class="doc-top"><b>${esc(d.concepto||d.clave)}</b>${docPdf(d)}</div><div class="doc-m"><span>${money2(d.pesos)}</span>${docNum(d.usd)>0?`<span class="doc-usd">${usdTxt(d.usd)}</span>`:''}</div><p class="doc-n">${d.vence?'Vence el '+esc(docFecha(d.vence))+'. ':''}${esc(d.fuente||'')}</p></div>`).join('')).join('')
+    : '<p>Todavía no hay documentos archivados.</p>';
+  openSheet({title:'Archivo de resúmenes y facturas', body, actions:[{label:'Listo',primary:true,fn:()=>true}]});
+}
+function nubeAviso(){
+  if(NUBE.otra) return `<div class="aj-card"><b>Hay cambios hechos en otro dispositivo</b><div class="aj-b"><button class="btn primary" data-act="nube-traer">Traer los cambios</button></div></div>`;
+  return '';
+}
 function limpiarPresupuestos(p){ const o={}; if(p && typeof p==='object') for(const [k,v] of Object.entries(p)){ if(CATS[k] && Number(v)>0) o[k]=Number(v); } return o; }
 function migrateData(d, from){
   from = Number(from)||0;
@@ -1079,6 +1202,7 @@ function normalize(){
 }
 async function load(){
   try{ await storeInit(); }catch(e){}
+  try{ await nubeInit(); }catch(e){}
   const raw={config:await storeGet('config'), current:await storeGet('current'), history:await storeGet('history')};
   const hadData = !!(raw.config||raw.current||raw.history);
   let meta={}; try{ meta=JSON.parse(await storeGet('meta')||'{}')||{}; }catch(e){ meta={}; }
@@ -1118,6 +1242,7 @@ async function marcarNovedadesVistas(){
 }
 async function saveAll(){
   await storeSetMany([['config',JSON.stringify(config)],['current',JSON.stringify(current)],['history',JSON.stringify(hist)]]);
+  nubeProgramar();
 }
 
 /* ---------- Cálculos ---------- */
@@ -1785,7 +1910,7 @@ function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
   /* v3.4 (pedido de Gonzalo, 01/12/2026): los ingresos van primero, inmediatamente debajo del resumen oscuro. */
-  return `${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div><button class="mas-btn" data-act="add-ingreso" aria-label="Agregar un ingreso" title="Agregar un ingreso">${svg('plus')}</button></div>
+  return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}${docsCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div><button class="mas-btn" data-act="add-ingreso" aria-label="Agregar un ingreso" title="Agregar un ingreso">${svg('plus')}</button></div>
     ${config.ingresos.map(ingresoRow).join('')}
     <button class="add-row" data-act="add-ingreso">+ Agregar ingreso</button>
   </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div><button class="mas-btn" data-act="mas-gasto" aria-label="Agregar un gasto" title="Agregar un gasto">${svg('plus')}</button></div>${ajusteDicCard()}
@@ -3024,6 +3149,10 @@ document.addEventListener('click', async e=>{
     case 'toggle-ingreso': current.ingresos[id].cobrado=!current.ingresos[id].cobrado; await saveAll(); render(); break;
     case 'edit-gasto': sheetGasto(id); break;
     case 'add-gasto': sheetGasto(null); break;
+    case 'doc-usar': { const d=NUBE.docs.find(x=>x.id===el.dataset.id); if(d && docUsar(d)){ await saveAll(); render(); toast('Monto actualizado'); } break; }
+    case 'doc-usar-todo': { const mk=mesClave(); let n=0; docsDelMes().filter(d=>d.mes===mk).forEach(d=>{ const g=docGasto(d), st=g&&current.gastos[g.id]; if(st && !st.pagado && docUsar(d)) n++; }); await saveAll(); render(); toast(n===1?'1 monto actualizado':n+' montos actualizados'); break; }
+    case 'doc-archivo': sheetArchivo(); break;
+    case 'nube-traer': location.reload(); break;
     case 'aj-si': aplicarAjusteDic(); await saveAll(); render(); toast('Listo: tarjetas y gastos actualizados'); break;
     case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;
     case 'mas-gasto': openSheet({title:'Agregar un gasto', body:`<p class="sheet-note">Un gasto del día (compra, salida) o un gasto fijo nuevo que se repite.</p>`,
@@ -3087,6 +3216,9 @@ matchMedia('(max-width:720px)').addEventListener?.('change',()=>render());
   render();
   if(store.recuperado==='local-vacio') toast('Recuperamos tus datos desde la copia interna');
   else if(store.recuperado==='idb-mas-nueva') toast('Se usó la copia interna, que era la más reciente');
+  if(NUBE.traido) toast('Datos traídos de tu nube privada');
+  if(NUBE.pendiente) nubeSubir().catch(()=>{});
+  nubeEscuchar();
   notifRevisar().catch(()=>{});
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && config) notifRevisar().catch(()=>{}); });
 })();
