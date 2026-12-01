@@ -196,6 +196,18 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .adj-list{list-style:none;margin:0 0 8px;padding:0}
 .adj-list li{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);min-width:0}
 .adj-list li:first-child{border-top:none}
+.arch-filtros{display:flex;gap:8px;margin:0 0 6px}.arch-filtros .mf-q{flex:1;min-width:0}.arch-filtros select.inp{width:auto;flex:none;max-width:44%}
+.arch-res{font-size:12.5px;color:var(--muted);margin:0 0 4px;min-height:1em}
+.arch-g{padding:10px 12px;border-radius:11px;background:color-mix(in srgb,var(--primary) 5%,var(--surface-2));margin:0 0 10px;font-size:13px}
+.arch-g h4{margin:0 0 4px;font-size:14.5px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.arch-g h4 span{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.arch-list{margin:0}.arch-list li.arch-anio{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;padding:8px 0 2px;border-top:none}
+.arch-list svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.arch-f .adj-n small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.arch-f .adj-n b{white-space:normal;overflow:visible}.arch-f .tag{font-size:11px;margin-left:4px;vertical-align:1px;white-space:nowrap;display:inline-block}
+.arch-no{color:var(--text)!important;font-weight:700}
+.arch-link{display:flex;align-items:center;gap:6px;margin:8px auto 0;background:none;border:none;color:var(--primary);font-weight:700;font-size:13.5px;padding:6px 8px}
+.arch-link svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.arch-link b{font-weight:800}
+.arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
 .adj-n{flex:1;min-width:0;display:flex;flex-direction:column}
 .adj-n b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .adj-n small{color:var(--muted);font-size:12px}
@@ -581,8 +593,13 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.5';
+const VERSION = '3.6';
 const CHANGELOG = [
+  {v:'3.6', fecha:'1 dic 2026', items:[
+    'Nuevo «Archivo de comprobantes» (en Opciones y en Gastos fijos): todas las fotos y PDF que adjuntaste, de este mes y de los meses cerrados, ordenados por servicio, año y mes.',
+    'Buscador por servicio, mes, año o nombre del archivo, y filtro por año. Cada comprobante se puede ver dentro de la app o descargar con nombre ordenado («2026-11 Luz.pdf»).',
+    'Si un comprobante se adjuntó en otro dispositivo, el Archivo te lo indica en vez de fallar.'
+  ]},
   {v:'3.5', fecha:'1 dic 2026', items:[
     'Si abrís la app como página privada de Claude, tus datos se guardan en tu nube privada y los ves igual en la PC y en el celular.',
     'Nuevo recuadro «Lo que vino este mes»: los resúmenes de las tarjetas, las expensas y el colegio que llegan a tu correo, con el PDF, lo que hay que pagar en pesos y en dólares, la percepción del 30 % descontada y cuánto dejar en cada cuenta.',
@@ -971,7 +988,7 @@ async function storeSetMany(entries){
 }
 
 let config, current, hist;
-const ui = {ahorroBorrador:null, tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, bienvenida:false, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
+const ui = {archQ:'', archAnio:'', ahorroBorrador:null, tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, bienvenida:false, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
 
 /* ---------- Aviso de respaldo (v1.4) ----------
    Vive en meta.respaldo = {ultimo: ms|null, base: ms, pospuesto: ms|null}. No es parte de los datos
@@ -1457,26 +1474,26 @@ function adjRefrescar(form, id, foco){
 }
 function adjMsg(form, t, err){ const m=form.querySelector('#adj-msg'); if(m){ m.textContent=t; m.className='adj-msg'+(err?' err':''); } }
 /* Nombre ordenado para descargar (v3.3, ítem 34): «2026-11 Luz.pdf». */
-function adjNombreDescarga(r, gastoNombre){
-  const mes = /^\d{4}-\d{2}/.test(r.fecha||'') ? r.fecha.slice(0,7) : (([m,y])=>`${y}-${String(m+1).padStart(2,'0')}`)(mesCal());
+function adjNombreDescarga(r, gastoNombre, mk){
+  const mes = /^\d{4}-\d{2}$/.test(mk||'') ? mk : /^\d{4}-\d{2}/.test(r.fecha||'') ? r.fecha.slice(0,7) : (([m,y])=>`${y}-${String(m+1).padStart(2,'0')}`)(mesCal());
   const ext = esPDF(r.tipo,r.nombre) ? 'pdf' : (String(r.nombre||'').match(/\.([a-z0-9]{2,4})$/i)?.[1] || (r.tipo||'').split('/')[1] || 'jpg').toLowerCase().replace('jpeg','jpg');
   const base = String(gastoNombre||r.nombre||'comprobante').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60) || 'comprobante';
   return `${mes} ${base}.${ext}`;
 }
 /* Visor dentro de la app (v3.3, ítem 24): fotos con zoom y PDF. */
 let visorURL=null;
-async function sheetVisor(gid, aid){
-  const r=await adjGet(aid), x=config.gastos.find(g=>g.id===gid), a=adjDe(current.gastos[gid]).find(q=>q.id===aid);
+async function sheetVisor(gid, aid, op){
+  const r=await adjGet(aid), x=config.gastos.find(g=>g.id===gid), a=op?.a || adjDe(current.gastos[gid]).find(q=>q.id===aid), gnom=x?.nombre||op?.nombre;
   if(!r){ const f=sheetActual?.form; if(f) adjMsg(f, 'Ese archivo no está en este dispositivo (se adjuntó en otro, o se borraron los datos del navegador).', true); return; }
   if(visorURL) URL.revokeObjectURL(visorURL);
-  const url=visorURL=URL.createObjectURL(new Blob([r.datos],{type:r.tipo||'application/octet-stream'})), pdf=esPDF(r.tipo,r.nombre), nom=adjNombreDescarga(r, x?.nombre);
-  openSheet({title:esc(x?`Comprobante de ${x.nombre}`:'Comprobante'), body:`<div class="vis">
-    <p class="vis-meta">${esc(r.nombre)} · ${pdf?'PDF':'Imagen'} · ${tamTxt(r.datos.byteLength)}${a?.fecha?' · '+esc(fechaCorta(a.fecha)):''}</p>
+  const url=visorURL=URL.createObjectURL(new Blob([r.datos],{type:r.tipo||'application/octet-stream'})), pdf=esPDF(r.tipo,r.nombre), nom=adjNombreDescarga(r, gnom, op?.mk);
+  openSheet({title:esc(gnom?`Comprobante de ${gnom}`:'Comprobante'), body:`<div class="vis">
+    <p class="vis-meta">${op?.mesLabel?esc(op.mesLabel)+' · ':''}${esc(r.nombre)} · ${pdf?'PDF':'Imagen'} · ${tamTxt(r.datos.byteLength)}${a?.fecha?' · '+esc(fechaCorta(a.fecha)):''}</p>
     ${pdf ? `<iframe class="vis-pdf" src="${url}" title="${esc(r.nombre)}"></iframe><p class="vis-meta">Si el PDF no se ve acá (pasa en algunos celulares), tocá «Abrir».</p>`
       : `<div class="vis-img" id="vis-img"><img src="${url}" alt="${esc('Comprobante '+r.nombre)}" id="vis-foto" style="width:100%"></div>
          <div class="vis-zoom" role="group" aria-label="Zoom"><button type="button" data-z="-1" aria-label="Alejar">−</button><output id="vis-z" aria-live="polite">100 %</output><button type="button" data-z="1" aria-label="Acercar">+</button></div>`}
   </div>`, actions:[
-    {label:'Volver',cls:'ghost',fn:()=>{ if(x) sheetGasto(gid); }},
+    {label:'Volver',cls:'ghost',fn:()=>{ if(op?.volver) op.volver(); else if(x) sheetGasto(gid); }},
     {label:'Abrir',cls:'ghost',fn:()=>{ window.open(url,'_blank'); return false; }},
     {label:'Descargar',primary:true,fn:()=>{ const el=document.createElement('a'); el.href=url; el.download=nom; document.body.appendChild(el); el.click(); el.remove(); toast(`Descargado: ${nom}`); return false; }}]});
   const f=sheetActual?.form; if(!f) return; f.dataset.visor=aid;
@@ -1486,6 +1503,77 @@ async function sheetVisor(gid, aid){
     f.querySelector('[data-z="-1"]').disabled=zi===0; f.querySelector('[data-z="1"]').disabled=zi===Z.length-1; };
   f.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>poner(zi+Number(b.dataset.z)));
   img.onclick=()=>poner(zi===Z.length-1?0:zi+1); poner(0);
+}
+/* Archivo de comprobantes (v3.6, ítem 26): junta las referencias del mes (current.gastos[id].adj) y de los meses cerrados
+   (hist[].detalle.adjuntos), sin repetir ids, agrupadas por servicio (gasto), año y mes; buscador (ui.archQ) y año (ui.archAnio)
+   solo en memoria. Los archivos se buscan en el almacén 'adj' de IndexedDB recién al abrir la hoja (adjClaves). Solo lee: no cambia datos. */
+function archivoAdj(){
+  const out=[], vistos=new Set(), [cm,cy]=mesCal();
+  const add=(gid, nombre, a, mesLabel, actual)=>{
+    if(!a || typeof a.id!=='string' || !a.id || vistos.has(a.id)) return; vistos.add(a.id);
+    let [m,y]=parseMes(mesLabel||'');
+    if(m<0){ if(actual){ m=cm; y=cy; } else { const f=/^(\d{4})-(\d{2})/.exec(a.fecha||''); m=f?Number(f[2])-1:-1; y=f?Number(f[1]):0; } }
+    out.push({gid:String(gid), gasto:String(nombre||'Gasto sin nombre'), a, mesLabel:m>=0?`${MESES[m]} ${y}`:String(mesLabel||'Sin mes'), m, y, actual,
+      mk: m>=0 ? `${y}-${String(m+1).padStart(2,'0')}` : ''});
+  };
+  Object.entries(current?.gastos||{}).forEach(([gid,st])=>{ const x=config.gastos.find(g=>g.id===gid); adjDe(st).forEach(a=>add(gid, x?.nombre||'Gasto borrado', a, current.mesLabel, true)); });
+  (hist||[]).forEach(h=>Object.entries(h?.detalle?.adjuntos||{}).forEach(([gid,g])=>{ if(Array.isArray(g?.l)) g.l.forEach(a=>add(gid, config.gastos.find(q=>q.id===gid)?.nombre || g.nombre, a, h?.mesLabel, false)); }));
+  return out;
+}
+const adjClaves = () => adjOp('readonly', os=>os.getAllKeys()).then(r=>new Set(Array.isArray(r)?r:[]));
+function archivoFiltrar(l, q, anio){
+  const t=normTxt(q).split(/\s+/).filter(Boolean);
+  return l.filter(e=>(!anio || String(e.y)===String(anio)) && t.every(w=>normTxt(`${e.gasto} ${e.a.nombre} ${e.mesLabel} ${esPDF(e.a.tipo,e.a.nombre)?'pdf':'foto imagen'}`).includes(w)));
+}
+function archivoListaHTML(l, claves){
+  if(!l.length) return `<p class="arch-vacio">No hay comprobantes que coincidan. Probá con otra palabra o con «Todos los años».</p>`;
+  const grupos=new Map(); l.forEach(e=>{ if(!grupos.has(e.gid)) grupos.set(e.gid, []); grupos.get(e.gid).push(e); });
+  const gs=[...grupos.values()].sort((A,B)=>A[0].gasto.localeCompare(B[0].gasto,'es',{numeric:true}));
+  return gs.map(g=>{
+    g.sort((A,B)=>(B.y-A.y)||(B.m-A.m)||String(B.a.fecha).localeCompare(String(A.a.fecha)));
+    let anio=null; const filas=g.map(e=>{
+      const hay=!claves || claves.has(e.a.id), pdf=esPDF(e.a.tipo,e.a.nombre);
+      const h = e.y!==anio ? `<li class="arch-anio" aria-hidden="true">${e.y||'Sin año'}</li>` : ''; anio=e.y;
+      return h+`<li class="arch-f${hay?'':' falta'}" data-arch="${esc(e.a.id)}">${svg(pdf?'doc':'image')}<span class="adj-n"><b>${esc(e.mesLabel)}${e.actual?' <span class="tag">Este mes</span>':''}</b><small title="${esc(e.a.nombre)}">${esc(e.a.nombre)} · ${pdf?'PDF':'Imagen'}${e.a.tam?' · '+tamTxt(e.a.tam):''}</small>${hay?'':'<small class="arch-no">No está en este dispositivo</small>'}</span>`+
+        (hay?`<button type="button" class="link" data-arch-ver="${esc(e.a.id)}" aria-label="Ver ${esc(e.gasto)} de ${esc(e.mesLabel)}">Ver</button><button type="button" class="link" data-arch-bajar="${esc(e.a.id)}" aria-label="Descargar ${esc(e.gasto)} de ${esc(e.mesLabel)}">Descargar</button>`:'')+`</li>`;
+    }).join('');
+    return `<section class="arch-g"><h4>${esc(g[0].gasto)}<span>${g.length} comprobante${g.length>1?'s':''}</span></h4><ul class="adj-list arch-list" aria-label="Comprobantes de ${esc(g[0].gasto)}">${filas}</ul></section>`;
+  }).join('');
+}
+async function sheetComprobantes(foco){
+  const todos=archivoAdj(), claves=adjDisponible()?await adjClaves():null;
+  const anios=[...new Set(todos.map(e=>e.y).filter(Boolean))].sort((a,b)=>b-a);
+  if(ui.archAnio && !anios.includes(Number(ui.archAnio))) ui.archAnio='';
+  const total=todos.reduce((s,e)=>s+(Number(e.a.tam)||0),0);
+  const nota = !adjDisponible() ? `<p class="sheet-note">Este navegador no deja guardar archivos dentro de la app: acá ves la lista, pero los archivos no se pueden abrir.</p>` : '';
+  const body = !todos.length ? `${nota}<div class="arch-vacio"><b>Todavía no hay comprobantes</b><p>Se adjuntan desde la hoja de cada gasto fijo, con «Adjuntar comprobante» (foto o PDF). Cuando cerrás el mes, quedan guardados acá.</p></div>`
+    : `${nota}<p class="sheet-note">${todos.length} comprobante${todos.length>1?'s':''}${total?` · ${tamTxt(total)}`:''}, por servicio, año y mes.</p>
+    <div class="arch-filtros"><div class="mf-q"><span class="mf-ic" aria-hidden="true">${svg('search')}</span><input class="inp" type="search" id="arch-q" aria-label="Buscar comprobantes" placeholder="Buscar: luz, 2026…" autocomplete="off" value="${esc(ui.archQ)}"></div>
+      ${anios.length>1?`<select class="inp" id="arch-anio" aria-label="Año"><option value="">Todos los años</option>${anios.map(a=>`<option value="${a}"${String(a)===String(ui.archAnio)?' selected':''}>${a}</option>`).join('')}</select>`:''}</div>
+    <p class="arch-res" id="arch-res" role="status" aria-live="polite"></p><div id="arch-lista"></div>`;
+  openSheet({title:'Archivo de comprobantes', body, actions:[{label:'Listo',primary:true,fn:()=>true}]});
+  const f=sheetActual?.form; if(!f || !todos.length) return;
+  const pintar=()=>{ const l=archivoFiltrar(todos, ui.archQ, ui.archAnio);
+    f.querySelector('#arch-res').textContent = (ui.archQ||ui.archAnio) ? (l.length?`${l.length} de ${todos.length}`:'Sin resultados') : '';
+    f.querySelector('#arch-lista').innerHTML=archivoListaHTML(l, claves); };
+  const q=f.querySelector('#arch-q'), an=f.querySelector('#arch-anio');
+  q.addEventListener('input',()=>{ ui.archQ=q.value; pintar(); });
+  q.addEventListener('keydown',e=>{ if(e.key==='Enter') e.preventDefault(); });
+  if(an) an.addEventListener('change',()=>{ ui.archAnio=an.value; pintar(); });
+  f.querySelector('#arch-lista').addEventListener('click',e=>{
+    const v=e.target.closest('[data-arch-ver]'), b=e.target.closest('[data-arch-bajar]'); if(!v && !b) return;
+    const id=(v||b).dataset[v?'archVer':'archBajar'], en=todos.find(x=>x.a.id===id); if(!en) return;
+    if(v) sheetVisor(en.gid, id, {a:en.a, nombre:en.gasto, mk:en.mk, mesLabel:en.mesLabel, volver:()=>sheetComprobantes(`[data-arch-ver="${id}"]`)});
+    else adjBajar(id, en.gasto, en.mk);
+  });
+  pintar();
+  if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:false}), 60);
+}
+async function adjBajar(aid, gastoNombre, mk){
+  const r=await adjGet(aid); if(!r){ toast('Ese archivo no está en este dispositivo'); return; }
+  const url=URL.createObjectURL(new Blob([r.datos],{type:r.tipo||'application/octet-stream'})), nom=adjNombreDescarga(r, gastoNombre, mk);
+  const el=document.createElement('a'); el.href=url; el.download=nom; document.body.appendChild(el); el.click(); el.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 60000); toast(`Descargado: ${nom}`);
 }
 async function adjVer(form, aid){
   const r=await adjGet(aid);
@@ -2062,6 +2150,7 @@ function viewFijosLista(t){
     ${items.length? items.map(gastoRow).join('') : `<div class="empty">Nada para mostrar con este filtro.</div>`}
     ${fuera.length? `<div class="fuera-h" data-key="fuera-h"><span>No se pagan en ${esc(MESES[mesCal()[0]].toLowerCase())}</span><span>${fuera.length}</span></div>${fuera.map(gastoFueraRow).join('')}` : ''}
     <button class="add-row" data-act="add-gasto">+ Agregar gasto fijo</button>
+    ${(n=>n?`<button class="arch-link" data-act="comprobantes" data-key="arch-link">${svg('clip')}<span>Archivo de comprobantes <b>${n}</b></span></button>`:'')(archivoAdj().length)}
   </div>${provCard()}`;
 }
 function provCard(){
@@ -2808,6 +2897,7 @@ const MENU = {
   anticipo(){ sheetAnticipo(); },
   privado(){ alternarPrivado(); },
   informe(){ sheetInforme(); },
+  comprobantes(){ sheetComprobantes(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   ajuste(){ ui.tab='fijos'; ui.vistaFijos='lista'; ui.reordenar=false; render(); sheetAjuste(); },
@@ -2916,6 +3006,7 @@ function sheetMenu(){
     it('ajuste','pace','Ajustar estimados','Subirlos o bajarlos un % en bloque')+
     it('orden','sort','Ordenar gastos fijos',`Orden: ${ORDENES[ui.orden].toLowerCase()}`)+
     it('privado',PRIV.on?'eye':'eyeoff',PRIV.on?'Mostrar montos':'Ocultar montos',PRIV.on?'Ahora están ocultos':'Para usar la app en público')+
+    it('comprobantes','clip','Archivo de comprobantes',(n=>n?`${n} guardado${n>1?'s':''}, por servicio, año y mes`:'Fotos y PDF de los pagos, por servicio y mes')(archivoAdj().length))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
@@ -3152,6 +3243,7 @@ document.addEventListener('click', async e=>{
     case 'doc-usar': { const d=NUBE.docs.find(x=>x.id===el.dataset.id); if(d && docUsar(d)){ await saveAll(); render(); toast('Monto actualizado'); } break; }
     case 'doc-usar-todo': { const mk=mesClave(); let n=0; docsDelMes().filter(d=>d.mes===mk).forEach(d=>{ const g=docGasto(d), st=g&&current.gastos[g.id]; if(st && !st.pagado && docUsar(d)) n++; }); await saveAll(); render(); toast(n===1?'1 monto actualizado':n+' montos actualizados'); break; }
     case 'doc-archivo': sheetArchivo(); break;
+    case 'comprobantes': sheetComprobantes(); break;
     case 'nube-traer': location.reload(); break;
     case 'aj-si': aplicarAjusteDic(); await saveAll(); render(); toast('Listo: tarjetas y gastos actualizados'); break;
     case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;

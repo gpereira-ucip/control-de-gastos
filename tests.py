@@ -2287,6 +2287,95 @@ def ahorro(b):
     check(dims == [1800, 1200], f'lado mayor 1800 px {dims}')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def archivo(b):
+    """(v3.6) Archivo de comprobantes: mes en curso + meses cerrados, por servicio, año y mes; buscador, año, ver, descargar."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, v): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def a(i, n, f, t='application/pdf', tam=3072): return {'id': i, 'nombre': n, 'tipo': t, 'tam': tam, 'fecha': f}
+    def h(mes, adj): return {'mesLabel': mes, 'ingresos': 500000, 'gastos': 300000, 'ahorro': 200000, 'guardado': '2026-11-01T10:00:00.000Z', 'detalle': {'porCat': {}, 'reales': {}, 'adjuntos': adj}}
+    gs = [g('ga', 'Luz de prueba', 30000, 20), g('gc', 'Agua de prueba', 8000, 25)]
+    hist = [h('Octubre 2026', {'ga': {'nombre': 'Luz de prueba', 'l': [a('h1', 'luz-oct.pdf', '2026-10-10')]}, 'gx': {'nombre': 'Gas viejo', 'l': [a('h2', 'gas-oct.png', '2026-10-12', 'image/png')]}}),
+            h('Diciembre 2025', {'ga': {'nombre': 'Luz de prueba', 'l': [a('h3', 'luz-dic.pdf', '2025-12-09')]}})]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False, 'adj': [a('c1', 'luz-nov.pdf', '2026-11-08')]}, 'gc': {'real': '', 'pagado': False}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': hist,
+            'meta': {'schemaVersion': 4, 'appVersion': '3.6', 'vistoNovedades': ['3.6'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    PUT = """async ids => { for (const [id, nombre, gasto] of ids) await adjPut(id, {nombre, tipo:'application/pdf', datos:new TextEncoder().encode('%PDF-1.4\\n% inventado ' + id + '\\n'.repeat(30)).buffer, gasto, mes:'', fecha:'2026-11-08'}); return true; }"""
+    for w, hh, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'archivo {w} {theme}'
+        print(f'\n== Archivo de comprobantes (v3.6) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.evaluate(PUT, [['c1', 'luz-nov.pdf', 'ga'], ['h1', 'luz-oct.pdf', 'ga'], ['h3', 'luz-dic.pdf', 'ga']])
+        antes = [get(page, k) for k in ('config', 'current', 'history')]
+        check(page.evaluate("archivoAdj().length") == 4, f'{label}: junta 4 comprobantes (mes + historial)')
+        # acceso desde Gastos fijos
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        check('Archivo de comprobantes 4' in txt(page, '#app [data-act=comprobantes]'), f'{label}: enlace en Gastos fijos con la cantidad')
+        page.click('#app [data-act=comprobantes]'); page.wait_for_selector('.sheet #arch-lista .arch-g')
+        check(txt(page, '#sheet-title') == 'Archivo de comprobantes', f'{label}: abre la hoja desde Gastos fijos')
+        grupos = page.eval_on_selector_all('.sheet .arch-g h4', 'l => l.map(x => x.firstChild.textContent)')
+        check(grupos == ['Gas viejo', 'Luz de prueba'], f'{label}: agrupado por servicio en orden alfabético {grupos}')
+        luz = page.eval_on_selector_all('.sheet .arch-g:nth-of-type(2) li', 'l => l.map(x => x.innerText.split("\\n")[0].trim())')
+        check(luz == ['2026', 'Noviembre 2026 Este mes', 'Octubre 2026', '2025', 'Diciembre 2025'], f'{label}: año y mes de más nuevo a más viejo {luz}')
+        check('4 comprobantes' in txt(page, '.sheet .sheet-note'), f'{label}: total arriba')
+        falta = page.locator('.sheet [data-arch=h2]')
+        check('No está en este dispositivo' in falta.inner_text() and falta.locator('[data-arch-ver]').count() == 0, f'{label}: el que no está en el dispositivo lo dice y no ofrece Ver')
+        # buscador
+        def buscar(q):
+            page.fill('.sheet #arch-q', q); page.wait_for_timeout(80)
+            return page.eval_on_selector_all('.sheet .arch-f', 'l => l.map(x => x.dataset.arch)')
+        check(sorted(buscar('octubre')) == ['h1', 'h2'], f'{label}: buscar «octubre»')
+        check(buscar('luz 2025') == ['h3'], f'{label}: buscar «luz 2025» (varias palabras)')
+        check(buscar('LUZ-NOV') == ['c1'], f'{label}: busca por nombre de archivo sin mayúsculas')
+        check(sorted(buscar('foto')) == ['h2'], f'{label}: buscar por tipo («foto»)')
+        check(buscar('zzz') == [] and 'Sin resultados' in txt(page, '.sheet #arch-res') and 'No hay comprobantes que coincidan' in txt(page, '.sheet #arch-lista'), f'{label}: sin resultados')
+        check(page.evaluate("document.activeElement.id") == 'arch-q', f'{label}: el foco queda en el buscador')
+        buscar('')
+        page.select_option('.sheet #arch-anio', '2025'); page.wait_for_timeout(80)
+        check(page.eval_on_selector_all('.sheet .arch-f', 'l => l.map(x => x.dataset.arch)') == ['h3'] and '1 de 4' in txt(page, '.sheet #arch-res'), f'{label}: filtro por año')
+        page.select_option('.sheet #arch-anio', ''); page.wait_for_timeout(80)
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el archivo {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'archivo-{w}-{theme}.png'))
+        # descargar directo
+        with page.expect_download() as d:
+            page.click('.sheet [data-arch-bajar=h3]')
+        check(d.value.suggested_filename == '2025-12 Luz de prueba.pdf', f'{label}: descarga con el mes del comprobante ({d.value.suggested_filename})')
+        # ver dentro de la app y volver
+        page.click('.sheet [data-arch-ver=h1]'); page.wait_for_selector('.sheet .vis')
+        check(txt(page, '#sheet-title') == 'Comprobante de Luz de prueba' and 'Octubre 2026' in txt(page, '.sheet .vis-meta'), f'{label}: visor con servicio y mes')
+        with page.expect_download() as d:
+            page.click('.sheet .actions button:has-text("Descargar")')
+        check(d.value.suggested_filename == '2026-10 Luz de prueba.pdf', f'{label}: el visor descarga con el mes del historial ({d.value.suggested_filename})')
+        page.screenshot(path=str(SHOTS / f'archivo-visor-{w}-{theme}.png'))
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet #arch-lista .arch-g'); page.wait_for_timeout(150)
+        check(txt(page, '#sheet-title') == 'Archivo de comprobantes' and page.evaluate("document.activeElement.dataset.archVer") == 'h1', f'{label}: «Volver» regresa al archivo con el foco en el mismo')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        check(page.locator('.sheet').count() == 0, f'{label}: Escape cierra')
+        # desde el menú
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet')
+        check('4 guardados' in txt(page, '[data-run=comprobantes]'), f'{label}: opción en el menú con la cantidad')
+        page.click('[data-run=comprobantes]'); page.wait_for_selector('.sheet #arch-lista .arch-g')
+        check(page.locator('.sheet .arch-f').count() == 4, f'{label}: abre desde el menú')
+        page.keyboard.press('Escape')
+        check([get(page, k) for k in ('config', 'current', 'history')] == antes, f'{label}: no cambia ningún dato')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    # sin comprobantes
+    vacio = {**seed, 'current': {**seed['current'], 'gastos': {'ga': {'real': '', 'pagado': False}, 'gc': {'real': '', 'pagado': False}}}, 'history': []}
+    ctx, page, errs = new_page(b, 390, 844, seed=vacio, fecha=F)
+    page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+    check(page.locator('#app [data-act=comprobantes]').count() == 0, 'sin comprobantes no hay enlace en Gastos fijos')
+    page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet')
+    check('Fotos y PDF' in page.inner_text('[data-run=comprobantes]'), 'menú sin comprobantes')
+    page.click('[data-run=comprobantes]'); page.wait_for_selector('.sheet .arch-vacio')
+    check('Todavía no hay comprobantes' in page.inner_text('.sheet'), 'estado vacío con indicación')
+    page.screenshot(path=str(SHOTS / 'archivo-vacio.png'))
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2306,7 +2395,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
