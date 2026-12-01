@@ -552,6 +552,10 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
   #informe tr{break-inside:avoid}
 }
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
+.mas-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;border:0;background:var(--accent,#0f766e);color:#fff;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.35)}.mas-btn svg{width:20px;height:20px}.mas-btn:active{transform:scale(.95)}
+.hero-fin{display:block;white-space:normal;font-size:13px;line-height:1.45;opacity:.92;margin-top:4px}.hero-fin b.neg{color:#fca5a5}
+.aj-card{border:1.5px solid var(--accent,#0f766e);border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px}.aj-card ul{margin:6px 0 10px;padding-left:18px}.aj-card li{margin:3px 0}.aj-b{display:flex;gap:8px;flex-wrap:wrap}
+.grid>*{min-width:0}.grid .card{overflow:hidden}
 </style>
 </head>
 <body>
@@ -576,8 +580,15 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.3';
+const VERSION = '3.4';
 const CHANGELOG = [
+  {v:'3.4', fecha:'1 dic 2026', items:[
+    'Arriba ahora dice «Dinero disponible»: lo que tenés (lo que traés más los ingresos del mes) menos lo que ya pagaste. Baja con cada pago. Debajo ves cuánto falta pagar y con cuánto terminarías el mes.',
+    'En el Resumen el orden es: Ingresos, Gastos del mes y Distribución del gasto (antes «¿En qué se va la plata?»).',
+    'Botón + en Ingresos y en Gastos del mes. El + flotante pregunta si querés cargar un gasto o un ingreso.',
+    'Nuevos gastos fijos para completar el monto: Impuesto a las ganancias, Consultas médicas y otras consultas, y Gastos mensuales del Garrahan.',
+    'La tarjeta de crédito pasa a ser 4: Mastercard y Visa del Banco Nación, y Mastercard y Visa del Banco Ciudad. El estimado que tenías se repartió entre las 4: ajustalo en cada una.',
+  ]},
   {v:'3.3', fecha:'30 nov 2026', items:[
     'Nuevo: tocá el ahorro de arriba para cargar el ahorro real del mes (lo que de verdad te quedó). Si lo cargás, arriba se ve el real y el proyectado queda como referencia.',
     'Compras de moneda extranjera: desde esa misma hoja anotás dólares, euros u otra moneda con la cantidad y la cotización que pagaste, y ves el total que fuiste juntando.',
@@ -858,7 +869,7 @@ const DEFAULT_CONFIG = () => ({
     {id:uid(), nombre:'Cochera (Auto)', estimado:300000, categoria:'transporte', vence:'', nota:'Monto actualizado'},
     {id:uid(), nombre:'Cochera (Bicicleta)', estimado:40000, categoria:'transporte', vence:'', nota:'Monto actual'},
     {id:uid(), nombre:'Expensas Departamento', estimado:250000, categoria:'hogar', vence:'', nota:''},
-    {id:uid(), nombre:'Tarjeta de Crédito', estimado:3200000, categoria:'tarjeta', vence:'', nota:'Rango: $2.000.000 - $3.000.000'},
+    ...TARJETAS_4.map(n=>({id:uid(), nombre:n, estimado:800000, categoria:'tarjeta', vence:'', nota:''})),
     {id:uid(), nombre:'Alquiler de Consultorio', estimado:35000, categoria:'consultorio', vence:'', nota:''},
   ]
 });
@@ -995,6 +1006,7 @@ function respaldoAviso(){
    Para cambiar la estructura: subir SCHEMA_VERSION y agregar MIGRATIONS[n](d) que
    reciba {config,current,history} del esquema n-1 y devuelva el del esquema n. */
 const SCHEMA_VERSION = 4;
+const TARJETAS_4=['Tarjeta de crédito Mastercard Banco Nación','Tarjeta de crédito Visa Banco Nación','Tarjeta de crédito Mastercard Banco Ciudad','Tarjeta de crédito Visa Banco Ciudad'];
 const MIGRATIONS = {
   1(d){
     const c=d.config||{}; c.ingresos=Array.isArray(c.ingresos)?c.ingresos:[]; c.gastos=Array.isArray(c.gastos)?c.gastos:[];
@@ -1019,6 +1031,35 @@ const MIGRATIONS = {
     return {...d, config:c};
   }
 };
+/* v3.4 (pedido de Gonzalo 01/12/2026): ajuste que se aplica solo si él toca «Aplicar» (no es una migración automática).
+   - La tarjeta de crédito única pasa a las 4 tarjetas: la que había conserva su id, su estado del mes y su historial
+     (pasa a ser la primera); su estimado se reparte entre las 4.
+   - Se agregan, con estimado 0, los gastos fijos que faltaban (si no hay uno parecido).
+   config.ajusteDic26 = 'si' | 'no' recuerda la respuesta. Nunca borra nada. */
+const AJ_FALTAN=[[/ganancias/i,'Impuesto a las ganancias','otros'],[/consulta/i,'Consultas médicas y otras consultas','salud'],[/garrahan/i,'Gastos mensuales del Garrahan (insumos: yerba, leche y otros)','comida']];
+function ajusteDicPendiente(){
+  if(config.ajusteDic26) return null;
+  const tj=config.gastos.filter(x=>x.categoria==='tarjeta' || /tarjeta/i.test(x.nombre||''));
+  const parte1 = tj.length===1 && !TARJETAS_4.some(n=>config.gastos.some(x=>x.nombre===n));
+  const faltan = AJ_FALTAN.filter(([re])=>!config.gastos.some(x=>re.test(x.nombre||'')));
+  return (parte1 || faltan.length) ? {tj: parte1? tj[0] : null, faltan} : null;
+}
+function aplicarAjusteDic(){
+  const a=ajusteDicPendiente(); if(!a) return;
+  if(a.tj){ const t0=a.tj, est=Number(t0.estimado)||0, parte=Math.round(est/4);
+    const extra=TARJETAS_4.slice(1).map(n=>({...t0, id:uid(), nombre:n, estimado:parte, nota:'Estimado repartido entre las 4 tarjetas: ajustalo.'}));
+    Object.assign(t0,{nombre:TARJETAS_4[0], estimado:est-parte*3, nota:(t0.nota? t0.nota+' · ':'')+'Estimado repartido entre las 4 tarjetas: ajustalo.'});
+    config.gastos.splice(config.gastos.indexOf(t0)+1,0,...extra); extra.forEach(x=>{ current.gastos[x.id]={real:'',pagado:false}; }); }
+  a.faltan.forEach(([re,n,cat])=>{ const x={id:uid(), nombre:n, estimado:0, categoria:CATS[cat]?cat:guessCat(n), vence:'', nota:'', frecuencia:'mensual', mesPago:null, debito:false};
+    config.gastos.push(x); current.gastos[x.id]={real:'',pagado:false}; });
+  config.ajusteDic26='si';
+}
+function ajusteDicCard(){
+  const a=ajusteDicPendiente(); if(!a) return '';
+  const li=[]; if(a.tj) li.push(`Dividir «${esc(a.tj.nombre)}» en 4 tarjetas: Mastercard y Visa del Banco Nación, y Mastercard y Visa del Banco Ciudad (el estimado se reparte entre las 4).`);
+  if(a.faltan.length) li.push('Agregar con monto 0, para que lo completes: '+a.faltan.map(f=>esc(f[1])).join(', ')+'.');
+  return `<div class="aj-card"><b>Cambios que pediste</b><ul>${li.map(x=>`<li>${x}</li>`).join('')}</ul><div class="aj-b"><button class="btn primary" data-act="aj-si">Aplicar</button><button class="btn ghost" data-act="aj-no">Ahora no</button></div></div>`;
+}
 function limpiarPresupuestos(p){ const o={}; if(p && typeof p==='object') for(const [k,v] of Object.entries(p)){ if(CATS[k] && Number(v)>0) o[k]=Number(v); } return o; }
 function migrateData(d, from){
   from = Number(from)||0;
@@ -1089,8 +1130,8 @@ function totals(){
     if(s.pagado){pagado+=v;nPag++;} else pagado+=pagadoDe(x,s); porCat[x.categoria]=(porCat[x.categoria]||0)+v; });
   let variables=0;
   current.movimientos.forEach(m=>{ variables+=Number(m.monto)||0; porCat[m.categoria]=(porCat[m.categoria]||0)+(Number(m.monto)||0); });
-  const gastos=fijos+variables, ahorro=ingresos-gastos, traes=traesDe(current), ah=current.ahorro, real=(ah && ah.real!=='' && ah.real!=null) ? Number(ah.real) : null;
-  return {ingresos,cobrado,fijos,pagado,nPag,nFijos:delMes.length,nFuera:config.gastos.length-delMes.length,variables,gastos,ahorro,traes,real,
+  const gastos=fijos+variables, ahorro=ingresos-gastos, gastado=pagado+variables, traes=traesDe(current), ah=current.ahorro, real=(ah && ah.real!=='' && ah.real!=null) ? Number(ah.real) : null;
+  return {ingresos,cobrado,fijos,pagado,nPag,gastado,nFijos:delMes.length,nFuera:config.gastos.length-delMes.length,variables,gastos,ahorro,traes,real,
     ahorroFinal: real!=null ? real : ahorro, monedaPesos: monedasDe(current).reduce((a,c)=>a+pesosDe(c),0),
     tasa: ingresos? ahorro/ingresos : 0, porCat};
 }
@@ -1192,15 +1233,18 @@ function monedaTotales(){
   hist.forEach(h=>sumar(h.monedas)); sumar(monedasDe(current)); return out;
 }
 const pasaDe = t => t.traes + t.ahorroFinal - t.monedaPesos;
+/* v3.4 (pedido de Gonzalo, 01/12/2026): arriba se ve el «Dinero disponible»: lo que tenés (lo que traés del mes anterior
+   más los ingresos del mes) menos lo que ya pagaste (fijos pagados, pagos parciales y gastos variables). Baja con cada pago.
+   El ahorro proyectado (ingresos − todos los gastos) queda abajo como «Al final del mes te quedarían». Sin cambio de datos. */
 function hero(t){
-  const pPag = t.fijos? t.pagado/t.fijos : 0, conReal = t.real!=null, v = conReal ? t.real : t.ahorro;
+  const pPag = t.fijos? t.pagado/t.fijos : 0, conReal = t.real!=null, v = conReal ? t.real : t.traes + t.ingresos - t.gastado;
   return `<section class="hero">
     <div class="hero-top">
-      <button type="button" class="hero-main" data-act="ahorro" aria-label="${conReal?'Ahorro real':'Ahorro proyectado'} ${money(v)}. Cargar el ahorro real o una compra de moneda">
-        <span class="eyebrow">${conReal?'Ahorro real':'Ahorro proyectado'}${svg('edit')}</span>
+      <button type="button" class="hero-main" data-act="ahorro" aria-label="${conReal?'Ahorro real':'Dinero disponible'} ${money(v)}. Cargar el ahorro real o una compra de moneda">
+        <span class="eyebrow">${conReal?'Ahorro real':'Dinero disponible'}${svg('edit')}</span>
         <span class="hero-num ${v<0?'neg':''}">${money(v)}</span>
-        <span class="hero-sub">${conReal ? `<span class="pill soft">Proyectado ${money(t.ahorro)}</span>` : `<span class="pill ${t.ahorro>=0?'pos':'neg'}">${t.ahorro>=0?'▲':'▼'} ${(t.tasa*100).toFixed(1)}% de los ingresos</span>`}${t.monedaPesos?`<span class="pill soft">${svg('coins')}${Object.entries(monedasDe(current).reduce((o,c)=>{ o[monSig(c)]=(o[monSig(c)]||0)+Number(c.cantidad); return o; },{})).map(([k,n])=>`${esc(k)} ${fmtCant(n)}`).join(' · ')}</span>`:''}</span>
-        ${t.traes?`<span class="hero-traes">${t.traes>0?'Traés':'Arrastrás'} <b>${money(Math.abs(t.traes))}</b>${current.traes?.de?` de ${esc(current.traes.de.split(' ')[0].toLowerCase())}`:''} · con este mes: <b>${money(t.traes+v)}</b></span>`:''}
+        <span class="hero-sub">${conReal ? `<span class="pill soft">Proyectado ${money(t.ahorro)}</span>` : `<span class="hero-fin">Falta pagar <b>${money(Math.max(0,t.fijos-t.pagado))}</b><br>Al final del mes te quedarían <b class="${t.traes+t.ahorro<0?'neg':''}">${money(t.traes+t.ahorro)}</b></span>`}${t.monedaPesos?`<span class="pill soft">${svg('coins')}${Object.entries(monedasDe(current).reduce((o,c)=>{ o[monSig(c)]=(o[monSig(c)]||0)+Number(c.cantidad); return o; },{})).map(([k,n])=>`${esc(k)} ${fmtCant(n)}`).join(' · ')}</span>`:''}</span>
+        ${t.traes?`<span class="hero-traes">Incluye lo que ${t.traes>0?'traés':'arrastrás'}: <b>${money(Math.abs(t.traes))}</b>${current.traes?.de?` de ${esc(current.traes.de.split(' ')[0].toLowerCase())}`:''}</span>`:''}
       </button>
       <div class="ring" role="img" aria-label="${t.nPag} de ${t.nFijos} gastos fijos pagados">${ringSVG(pPag)}<div class="lbl" aria-hidden="true"><div>${t.nPag}/${t.nFijos}<small>PAGADOS</small></div></div></div>
     </div>
@@ -1740,19 +1784,19 @@ function compCard(t){
 function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
-  return `${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="grid">
-    <div class="card"><div class="card-h"><h2>¿En qué se va la plata?</h2><span class="sub">${esc(current.mesLabel)}</span></div>${donut(t)}</div>
-    <div class="card"><div class="card-h"><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div>
+  /* v3.4 (pedido de Gonzalo, 01/12/2026): los ingresos van primero, inmediatamente debajo del resumen oscuro. */
+  return `${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div><button class="mas-btn" data-act="add-ingreso" aria-label="Agregar un ingreso" title="Agregar un ingreso">${svg('plus')}</button></div>
+    ${config.ingresos.map(ingresoRow).join('')}
+    <button class="add-row" data-act="add-ingreso">+ Agregar ingreso</button>
+  </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div><button class="mas-btn" data-act="mas-gasto" aria-label="Agregar un gasto" title="Agregar un gasto">${svg('plus')}</button></div>${ajusteDicCard()}
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
       ${lista.length && t.nPag===t.nFijos? `<div class="empty"><b>¡Todo pagado!</b>No quedan gastos fijos pendientes este mes.</div>` : ''}
       ${t.nFuera? `<p class="fuera-nota">${t.nFuera===1?'1 gasto no se paga este mes por su frecuencia. Lo ves':`${t.nFuera} gastos no se pagan este mes por su frecuencia. Los ves`} en «Gastos fijos».</p>` : ''}
-      ${provNota(t)}</div>
-  </div>
+      ${provNota(t)}
+      <button class="add-row" data-act="mas-gasto">+ Agregar gasto</button></div>
+  <div class="card" style="margin-top:16px"><div class="card-h"><h2>Distribución del gasto</h2><span class="sub">${esc(current.mesLabel)}</span></div>${donut(t)}</div>
   <div class="grid grid-an" style="margin-top:16px">${ritmoCard(t)}${presCard(t)}${topCard(t)}${compCard(t)}</div>
-  <div class="card" style="margin-top:16px" id="ingresos-card"><div class="card-h"><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div>
-    ${config.ingresos.map(ingresoRow).join('')}
-    <button class="add-row" data-act="add-ingreso">+ Agregar ingreso</button>
-  </div>`;
+`;
 }
 const DIAS_SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const diasDelMes=(m,y)=>new Date(y,m+1,0).getDate();
@@ -2059,7 +2103,7 @@ function render(){
     `<div class="card" style="display:none" id="sm-close"></div>
      <button class="btn block" data-act="cerrar-mes" style="margin-top:4px" id="close-mobile">Cerrar ${esc(current.mesLabel)}</button>
      <div class="fab-space" aria-hidden="true"></div>
-     <button class="fab" data-act="fab" aria-label="Registrar un gasto" title="Registrar un gasto">${svg('plus')}</button>`;
+     <button class="fab" data-act="fab" aria-label="Cargar un gasto o un ingreso" title="Cargar un gasto o un ingreso">${svg('plus')}</button>`;
   if(app.querySelector('.hero')) morphHijos(app, nuevo); else app.replaceChildren(...nuevo.childNodes);
   document.getElementById('close-mobile').style.display = matchMedia('(max-width:720px)').matches ? '' : 'none';
   asociarLabels(document.getElementById('app'));
@@ -2941,7 +2985,9 @@ document.addEventListener('click', async e=>{
     case 'bv-guia': await cerrarBienvenida(); sheetAcerca(); break;
     case 'simular': sheetSimular(); break;
     case 'ajuste': sheetAjuste(); break;
-    case 'fab': sheetMov(); break;
+    case 'fab': /* v3.4: el + sirve para gastos y para ingresos (pedido de Gonzalo 01/12) */
+      openSheet({title:'¿Qué querés cargar?', body:`<p class="sheet-note">${esc(current.mesLabel)}</p>`,
+        actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Un ingreso',fn:()=>{ setTimeout(()=>sheetIngreso(null),60); }},{label:'Un gasto',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
@@ -2978,6 +3024,10 @@ document.addEventListener('click', async e=>{
     case 'toggle-ingreso': current.ingresos[id].cobrado=!current.ingresos[id].cobrado; await saveAll(); render(); break;
     case 'edit-gasto': sheetGasto(id); break;
     case 'add-gasto': sheetGasto(null); break;
+    case 'aj-si': aplicarAjusteDic(); await saveAll(); render(); toast('Listo: tarjetas y gastos actualizados'); break;
+    case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;
+    case 'mas-gasto': openSheet({title:'Agregar un gasto', body:`<p class="sheet-note">Un gasto del día (compra, salida) o un gasto fijo nuevo que se repite.</p>`,
+      actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Gasto fijo nuevo',fn:()=>{ setTimeout(()=>sheetGasto(null),60); }},{label:'Gasto del día',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
     case 'edit-ingreso': sheetIngreso(id); break;
     case 'add-ingreso': sheetIngreso(null); break;
     case 'del-mov': { const cur=current, idx=cur.movimientos.findIndex(m=>m.id===id), item=cur.movimientos[idx];
