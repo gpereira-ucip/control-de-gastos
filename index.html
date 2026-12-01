@@ -564,9 +564,28 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
   #informe tr{break-inside:avoid}
 }
 .ver-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:10px 0 0}
-.mas-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;border:0;background:var(--accent,#0f766e);color:#fff;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.35)}.mas-btn svg{width:20px;height:20px}.mas-btn:active{transform:scale(.95)}
+.card-pie{display:flex;justify-content:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.mas-btn{flex:none;display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:6px 16px 6px 6px;border-radius:999px;border:0;background:var(--primary);color:var(--primary-ink);font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 6px 16px -8px color-mix(in srgb,var(--primary) 70%,transparent)}
+.mas-ic{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--primary-ink) 18%,transparent)}
+.mas-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.8;stroke-linecap:round}.mas-btn:active{transform:scale(.97)}
 .hero-fin{display:block;white-space:normal;font-size:13px;line-height:1.45;opacity:.92;margin-top:4px}.hero-fin b.neg{color:#fca5a5}
-.doc-card .doc-row{border-top:1px solid var(--line,#e5e7eb);padding:10px 0}.doc-row.pag{opacity:.6}.doc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.doc-pdf{font-size:13px;font-weight:600;color:var(--accent,#0f766e);text-decoration:none;display:inline-flex;gap:4px;align-items:center}.doc-pdf svg{width:16px;height:16px}.doc-m{display:flex;gap:10px;flex-wrap:wrap;font-size:17px;font-weight:700;margin:4px 0}.doc-usd{color:var(--accent,#0f766e)}.doc-n{font-size:12.5px;opacity:.8;margin:2px 0}.doc-est{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}.dchip{font-size:12px;padding:3px 8px;border-radius:999px;background:#e2e8f0;color:#1e293b}.dchip.ok{background:#dcfce7;color:#166534}.dchip.warn{background:#fef3c7;color:#92400e}.doc-cu ul{margin:0 0 6px;padding-left:18px;font-size:14px}.doc-h{margin:14px 0 4px;font-size:15px}
+.doc-card .doc-row{border-top:1px solid var(--border);padding:14px 0}.doc-row.pag{opacity:.6}.doc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.doc-pdf{font-size:13px;font-weight:600;color:var(--accent,#0f766e);text-decoration:none;display:inline-flex;gap:4px;align-items:center}.doc-pdf svg{width:16px;height:16px}.doc-m{display:flex;gap:10px;flex-wrap:wrap;font-size:17px;font-weight:700;margin:4px 0}.doc-usd{color:var(--accent,#0f766e)}.doc-n{font-size:12.5px;color:var(--muted);margin:2px 0}.doc-n b{color:var(--text)}.doc-est{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}.dchip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface-2);color:var(--muted)}.dchip.ok{background:color-mix(in srgb,var(--pos) 13%,transparent);color:color-mix(in srgb,var(--pos) 85%,var(--text))}.dchip.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:color-mix(in srgb,var(--warn) 82%,var(--text))}.doc-cu ul{margin:0 0 6px;padding-left:18px;font-size:14px}.doc-h{margin:14px 0 4px;font-size:15px}
+.doc-tit{min-width:0;display:flex;flex-direction:column}.doc-tit b{font-size:15px}.doc-tit small{font-size:12.5px;color:var(--muted);font-weight:600}
+.doc-top{align-items:flex-start}
+button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:color-mix(in srgb,var(--primary) 8%,var(--surface));color:var(--primary);border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;min-height:36px;cursor:pointer}
+.doc-pdf svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.doc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0 6px}
+.doc-grid div{background:var(--surface-2);border-radius:11px;padding:8px 10px;min-width:0}
+.doc-grid dt{font-size:11.5px;color:var(--muted);font-weight:700}.doc-grid dd{margin:2px 0 0;font-size:15.5px;font-weight:800;overflow-wrap:anywhere}
+.doc-grid .doc-ap{background:color-mix(in srgb,var(--primary) 12%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary) 30%,transparent)}
+.doc-grid .doc-ap dd{font-size:17px}
+.doc-usd{color:var(--primary)}.btn.doc-act{padding:7px 14px;font-size:13px;margin-left:auto}.doc-row.viejo{opacity:.85}.doc-row.viejo .doc-grid .doc-ap{background:var(--surface-2);box-shadow:none}.doc-perc{color:var(--neg)}.doc-fuente{color:var(--muted);opacity:1}
+.doc-cu{background:var(--surface-2);border-radius:14px;padding:12px 14px;margin:0 0 4px}
+.doc-cu-h{margin:0 0 6px;font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.doc-cu-h span{text-transform:none;letter-spacing:0;font-weight:600}
+.cu-row,.cu-tot{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border)}
+.cu-n{min-width:0;display:flex;flex-direction:column}.cu-n small{font-size:12px;color:var(--muted)}
+.cu-n{flex:1}.cu-m{text-align:right;display:flex;flex-direction:column;align-items:flex-end;flex:none;max-width:58%}.cu-m b{font-size:15.5px;font-weight:800}.cu-m span{font-weight:800;font-size:13.5px}.cu-m small{font-size:11.5px;color:var(--muted)}
+.cu-tot{font-weight:800}.cu-tot>span{font-size:14px}.cu-tot .cu-m b{font-size:17px}
 .aj-card{border:1.5px solid var(--accent,#0f766e);border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px}.aj-card ul{margin:6px 0 10px;padding-left:18px}.aj-card li{margin:3px 0}.aj-b{display:flex;gap:8px;flex-wrap:wrap}
 .grid>*{min-width:0}.grid .card{overflow:hidden}
 </style>
@@ -593,8 +612,15 @@ i.conf{background:var(--warn);box-shadow:none;outline:1.5px dashed var(--warn);o
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.6';
+const VERSION = '3.7';
 const CHANGELOG = [
+  {v:'3.7', fecha:'1 dic 2026', items:[
+    'El botón para agregar ingresos y gastos ahora está abajo a la derecha de cada recuadro, con el signo + y el texto «Agregar ingreso» o «Agregar gasto» (antes era un cuadradito verde sin nada).',
+    '«Lo que vino este mes» muestra cuánto dejar en cada cuenta (Banco Nación, Banco Ciudad, expensas, colegio) y, en cada resumen, el total en pesos, los dólares, la percepción a descontar y lo que queda a pagar en pesos.',
+    '«Ver PDF» abre el resumen o la factura dentro de la app, con «Abrir» y «Descargar». Los de Banco Ciudad abren en el sitio del banco.',
+    'Retoques de diseño: colores de las etiquetas iguales en claro y oscuro, primero lo de este mes y después lo que todavía no llegó.'
+  ]},
+  {v:'3.6.1', fecha:'1 dic 2026', items:['La página privada espera unos segundos a conectarse con tu nube antes de mostrar los datos (venía de la 3.5.1).']},
   {v:'3.6', fecha:'1 dic 2026', items:[
     'Nuevo «Archivo de comprobantes» (en Opciones y en Gastos fijos): todas las fotos y PDF que adjuntaste, de este mes y de los meses cerrados, ordenados por servicio, año y mes.',
     'Buscador por servicio, mes, año o nombre del archivo, y filtro por año. Cada comprobante se puede ver dentro de la app o descargar con nombre ordenado («2026-11 Luz.pdf»).',
@@ -1095,8 +1121,13 @@ function ajusteDicCard(){
    (clave «antes-de-nube-<rev>»), y gana siempre la versión más nueva (rev más alto). */
 const NUBE={db:null, est:'off', rev:0, docs:[], docsListos:false, t:null, subiendo:false, otra:false};
 const NUBE_TROZO=180000;
-function claudeUse(n, ms){ try{ if(!window.claude||typeof window.claude.use!=='function') return Promise.resolve(null);
-  return Promise.race([Promise.resolve(window.claude.use(n)).catch(()=>null), new Promise(r=>setTimeout(()=>r(null),ms||8000))]); }catch(e){ return Promise.resolve(null); } }
+async function claudeUse(n, ms){
+  // (v3.5.1) En la página de Claude, window.claude puede aparecer un poco después de que arranca el script: se espera hasta 4 s.
+  // Fuera de Claude (GitHub Pages, archivo local) no aparece nunca y la app sigue como siempre.
+  const enClaude = !/github\.io$/.test(location.hostname) && location.protocol==='https:';
+  for(let i=0; i<(enClaude?40:1) && !(window.claude && typeof window.claude.use==='function'); i++) await new Promise(r=>setTimeout(r,100));
+  try{ if(!window.claude||typeof window.claude.use!=='function') return null;
+    return await Promise.race([Promise.resolve(window.claude.use(n)).catch(()=>null), new Promise(r=>setTimeout(()=>r(null),ms||8000))]); }catch(e){ return null; } }
 async function nubeLeer(){
   const d=NUBE.db, m=await d.doc('kv/meta').get(); if(!m.exists) return null;
   const meta=m.data()||{}, out={rev:Number(meta.rev)||0};
@@ -1155,30 +1186,50 @@ function docGasto(d){ const re=DOC_GASTO[d.clave]; if(!re) return null;
 function docsDelMes(){
   const mk=mesClave(), porClave={};
   NUBE.docs.filter(d=>typeof d.mes==='string' && d.mes<=mk && DOC_GASTO[d.clave]).forEach(d=>{ const o=porClave[d.clave]; if(!o || d.mes>o.mes || (d.mes===o.mes && String(d.cargado||'')>String(o.cargado||''))) porClave[d.clave]=d; });
-  return Object.values(porClave).sort((a,b)=>(a.vence||'9').localeCompare(b.vence||'9'));
+  return Object.values(porClave).sort((a,b)=>((a.mes<mk)-(b.mes<mk)) || (a.vence||'9').localeCompare(b.vence||'9'));
 }
+/* (v3.7) El PDF guardado en la página privada (pdf.id → /_blob/<id>) se abre en el visor de la app; el que está en el sitio del banco (pdf.url) en otra pestaña. */
+const docBlobId = d => d.pdf && typeof d.pdf==='object' && /^[\w.-]+$/.test(String(d.pdf.id||'')) ? String(d.pdf.id) : '';
 function docPdf(d){ const p=d.pdf; if(!p||typeof p!=='object') return '';
-  const href = p.id && /^[\w.-]+$/.test(String(p.id)) ? '/_blob/'+p.id : (typeof p.url==='string' && p.url.startsWith('https://') ? p.url : '');
-  return href ? `<a class="doc-pdf" href="${esc(href)}" target="_blank" rel="noopener">${svg('doc')}PDF</a>` : ''; }
+  if(docBlobId(d)) return `<button type="button" class="doc-pdf" data-doc-pdf="${esc(d.id)}" aria-label="Ver el PDF de ${esc(d.concepto||'')}">${svg('doc')}Ver PDF</button>`;
+  return typeof p.url==='string' && p.url.startsWith('https://') ? `<a class="doc-pdf" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(p.nombre||'')}">${svg('doc')}Ver en el banco</a>` : ''; }
+let docURL=null;
+async function sheetDocPdf(id){
+  const d=NUBE.docs.find(x=>x.id===id); if(!d) return; const bid=docBlobId(d); if(!bid) return;
+  const src='/_blob/'+bid; let url=src, blob=null;
+  try{ const r=await fetch(src); if(r.ok){ blob=new Blob([await r.blob()],{type:'application/pdf'}); if(docURL) URL.revokeObjectURL(docURL); url=docURL=URL.createObjectURL(blob); } }catch(e){}
+  const nom=(String(d.pdf.nombre||d.concepto||'documento').replace(/[\\/:*?"<>|]+/g,' ').trim()||'documento').replace(/(\.pdf)?$/i,'.pdf');
+  openSheet({title:esc(d.concepto||'Documento'), body:`<div class="vis"><p class="vis-meta">${esc(d.pdf.nombre||'')}${d.vence?' · vence el '+esc(docFecha(d.vence)):''}</p>
+    <iframe class="vis-pdf" src="${esc(url)}" title="${esc(d.pdf.nombre||'PDF')}"></iframe><p class="vis-meta">Si el PDF no se ve acá (pasa en el celular), tocá «Descargar» y se abre con el lector de PDF.</p></div>`,
+    actions:[{label:'Abrir',cls:'ghost',fn:()=>{ window.open(url,'_blank'); return false; }},
+      {label:'Descargar',primary:true,fn:async()=>{ if(!blob){ toast('No se pudo traer el PDF: probá de nuevo en un rato'); return false; } if(await guardarArchivo(nom, blob)) toast('Descargado: '+nom); return false; }}]});
+}
+document.addEventListener('click', e=>{ const b=e.target.closest('[data-doc-pdf]'); if(b){ e.preventDefault(); sheetDocPdf(b.dataset.docPdf); } });
 function docsCard(){
   if(NUBE.est!=='ok' || !NUBE.docsListos) return '';
   const l=docsDelMes(); if(!l.length) return '';
-  const mk=mesClave(), cuentas={};
+  const mk=mesClave(), cuentas={}, tot={p:0,u:0,perc:0};
   const filas=l.map(d=>{
     const g=docGasto(d), st=g?current.gastos[g.id]:null, ap=docAPagar(d), viejo=d.mes<mk;
     const ok = st && st.real!=='' && Math.abs(Number(st.real)-ap)<0.01, pagado=!!(st&&st.pagado);
-    if(!viejo && !pagado){ const c=d.cuenta||'Otros'; (cuentas[c] ||= {p:0,u:0}); cuentas[c].p+=ap; cuentas[c].u+=docNum(d.usd); }
-    const usd=docNum(d.usd)>0;
-    return `<div class="doc-row${pagado?' pag':''}"><div class="doc-top"><b>${esc(d.concepto||d.clave)}</b>${docPdf(d)}</div>
-      <div class="doc-m"><span>${money2(usd?ap:d.pesos)}</span>${usd?`<span class="doc-usd">+ ${usdTxt(d.usd)}</span>`:''}</div>
-      ${usd&&docNum(d.percepcion)>0?`<p class="doc-n">Resumen en pesos: ${money2(d.pesos)}. Si pagás los dólares en dólares, descontá la percepción del 30 % (${money2(d.percepcion)}). Revisalo en el resumen.</p>`:''}
-      <p class="doc-n">${d.vence?`Vence el ${esc(docFecha(d.vence))}. `:''}${viejo?`Todavía no llegó la de este mes: esta es la de ${esc(mesNombre(d.mes))}. `:''}${esc(d.fuente||'')}</p>
-      <div class="doc-est">${pagado?'<span class="dchip ok">Pagado</span>':!g?'<span class="dchip">No hay un gasto con ese nombre</span>':viejo?`<span class="dchip">Estimado: ${money(g.estimado)}</span>`:ok?'<span class="dchip ok">Monto actualizado</span>':`<span class="dchip warn">Monto aún no actualizado</span><span class="doc-n">Hoy figura ${money(st&&st.real!==''?st.real:g.estimado)}</span><button class="btn" data-act="doc-usar" data-id="${esc(d.id)}">Actualizar</button>`}</div></div>`;
+    const usd=docNum(d.usd)>0, perc=usd?docNum(d.percepcion):0;
+    if(!viejo && !pagado){ const c=d.cuenta||'Otros', o=(cuentas[c] ||= {p:0,u:0,perc:0,n:[]}); o.p+=ap; o.u+=docNum(d.usd); o.perc+=perc; o.n.push(d.concepto||d.clave);
+      tot.p+=ap; tot.u+=docNum(d.usd); tot.perc+=perc; }
+    const meta=[d.vence?`Vence el ${esc(docFecha(d.vence))}`:'', d.cuenta?esc(d.cuenta):''].filter(Boolean).join(' · ');
+    return `<div class="doc-row${pagado?' pag':''}${viejo?' viejo':''}" data-key="doc-${esc(d.id)}"><div class="doc-top"><div class="doc-tit"><b>${esc(d.concepto||d.clave)}</b>${meta?`<small>${meta}</small>`:''}</div>${docPdf(d)}</div>
+      <dl class="doc-grid">${usd?`<div><dt>Total en pesos del resumen</dt><dd>${money2(d.pesos)}</dd></div><div><dt>En dólares</dt><dd class="doc-usd">${usdTxt(d.usd)}</dd></div>`:''}
+        ${perc>0?`<div><dt>Percepción a descontar</dt><dd class="doc-perc">− ${money2(perc)}</dd></div>`:''}
+        <div class="doc-ap"><dt>A pagar en pesos</dt><dd>${money2(ap)}</dd></div></dl>
+      ${perc>0?`<p class="doc-n">La percepción del 30 % se descuenta si los dólares los pagás con dólares. Confirmalo en el resumen.</p>`:''}
+      ${viejo?`<p class="doc-n"><b>Todavía no llegó la de este mes:</b> esta es la de ${esc(mesNombre(d.mes))}.</p>`:''}
+      ${d.fuente?`<p class="doc-n doc-fuente">${esc(d.fuente)}</p>`:''}
+      <div class="doc-est">${pagado?'<span class="dchip ok">Pagado</span>':!g?'<span class="dchip">No hay un gasto con ese nombre</span>':viejo?`<span class="dchip">Estimado: ${money(g.estimado)}</span>`:ok?'<span class="dchip ok">Monto actualizado</span>':`<span class="dchip warn">Monto aún no actualizado</span><span class="doc-n">Hoy figura ${money(st&&st.real!==''?st.real:g.estimado)}</span><button class="btn doc-act" data-act="doc-usar" data-id="${esc(d.id)}">Actualizar</button>`}</div></div>`;
   }).join('');
   const nPend=l.filter(d=>{ if(d.mes<mk) return false; const g=docGasto(d), st=g&&current.gastos[g.id]; return g && st && !st.pagado && !(st.real!=='' && Math.abs(Number(st.real)-docAPagar(d))<0.01); }).length;
-  const cu=Object.entries(cuentas).map(([c,v])=>`<li><b>${esc(c)}:</b> ${money2(v.p)}${v.u>0?` y ${usdTxt(v.u)}`:''}</li>`).join('');
-  return `<div class="card doc-card" id="docs-card"><div class="card-h"><div><h2>Lo que vino este mes</h2><span class="sub">Resúmenes y facturas leídos de tu correo</span></div><button class="btn ghost" data-act="doc-archivo">Archivo</button></div>
-    ${cu?`<div class="doc-cu"><p class="doc-n" style="margin:0 0 4px">Para dejar en cada cuenta (sin lo ya pagado):</p><ul>${cu}</ul></div>`:''}
+  const cu=Object.entries(cuentas).map(([c,v])=>`<div class="cu-row"><div class="cu-n"><b>${esc(c)}</b><small>${esc(v.n.join(' · '))}</small></div><div class="cu-m"><b>${money2(v.p)}</b>${v.u>0?`<span class="doc-usd">+ ${usdTxt(v.u)}</span>`:''}${v.perc>0?`<small>ya descontada la percepción (${money2(v.perc)})</small>`:''}</div></div>`).join('');
+  return `<div class="card doc-card" id="docs-card" data-key="docs-card"><div class="card-h"><div><h2>Lo que vino este mes</h2><span class="sub">Resúmenes y facturas leídos de tu correo</span></div><button class="btn ghost" data-act="doc-archivo">Archivo</button></div>
+    ${cu?`<div class="doc-cu"><p class="doc-cu-h">Cuánto dejar en cada cuenta <span>(sin lo ya pagado)</span></p>${cu}
+      <div class="cu-tot"><span>Total</span><div class="cu-m"><b>${money2(tot.p)}</b>${tot.u>0?`<span class="doc-usd">+ ${usdTxt(tot.u)}</span>`:''}${tot.perc>0?`<small>percepción descontada: ${money2(tot.perc)}</small>`:''}</div></div></div>`:''}
     ${filas}${nPend>1?`<button class="btn primary" data-act="doc-usar-todo" style="margin-top:10px">Actualizar los ${nPend} montos</button>`:''}</div>`;
 }
 function docFecha(iso){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso)); return m? `${Number(m[3])}/${Number(m[2])}` : String(iso); }
@@ -1495,7 +1546,7 @@ async function sheetVisor(gid, aid, op){
   </div>`, actions:[
     {label:'Volver',cls:'ghost',fn:()=>{ if(op?.volver) op.volver(); else if(x) sheetGasto(gid); }},
     {label:'Abrir',cls:'ghost',fn:()=>{ window.open(url,'_blank'); return false; }},
-    {label:'Descargar',primary:true,fn:()=>{ const el=document.createElement('a'); el.href=url; el.download=nom; document.body.appendChild(el); el.click(); el.remove(); toast(`Descargado: ${nom}`); return false; }}]});
+    {label:'Descargar',primary:true,fn:async()=>{ if(await guardarArchivo(nom, new Blob([r.datos],{type:r.tipo||'application/octet-stream'}))) toast(`Descargado: ${nom}`); return false; }}]});
   const f=sheetActual?.form; if(!f) return; f.dataset.visor=aid;
   const img=f.querySelector('#vis-foto'); if(!img) return;
   const Z=[1,1.5,2,3,4]; let zi=0;
@@ -1572,8 +1623,7 @@ async function sheetComprobantes(foco){
 async function adjBajar(aid, gastoNombre, mk){
   const r=await adjGet(aid); if(!r){ toast('Ese archivo no está en este dispositivo'); return; }
   const url=URL.createObjectURL(new Blob([r.datos],{type:r.tipo||'application/octet-stream'})), nom=adjNombreDescarga(r, gastoNombre, mk);
-  const el=document.createElement('a'); el.href=url; el.download=nom; document.body.appendChild(el); el.click(); el.remove();
-  setTimeout(()=>URL.revokeObjectURL(url), 60000); toast(`Descargado: ${nom}`);
+  URL.revokeObjectURL(url); if(await guardarArchivo(nom, new Blob([r.datos],{type:r.tipo||'application/octet-stream'}))) toast(`Descargado: ${nom}`);
 }
 async function adjVer(form, aid){
   const r=await adjGet(aid);
@@ -1685,7 +1735,8 @@ function ingresoRow(x){
   </div>`;
 }
 function donut(t){
-  const entries=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+  const ag={}; Object.entries(t.porCat).forEach(([k,v])=>{ const kk=CATS[k]?k:'otros'; ag[kk]=(ag[kk]||0)+(Number(v)||0); });
+  const entries=Object.entries(ag).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   if(!entries.length) return `<div class="empty">Sin gastos cargados</div>`;
   const size=140, sw=18, r=(size-sw)/2, C=2*Math.PI*r; let acc=0;
   const arcs=entries.map(([k,v])=>{ const len=v/t.gastos*C; const gap=entries.length>1?2:0;
@@ -1998,15 +2049,15 @@ function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
   /* v3.4 (pedido de Gonzalo, 01/12/2026): los ingresos van primero, inmediatamente debajo del resumen oscuro. */
-  return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}${docsCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div><button class="mas-btn" data-act="add-ingreso" aria-label="Agregar un ingreso" title="Agregar un ingreso">${svg('plus')}</button></div>
+  return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}${docsCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div></div>
     ${config.ingresos.map(ingresoRow).join('')}
-    <button class="add-row" data-act="add-ingreso">+ Agregar ingreso</button>
-  </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div><button class="mas-btn" data-act="mas-gasto" aria-label="Agregar un gasto" title="Agregar un gasto">${svg('plus')}</button></div>${ajusteDicCard()}
+    <div class="card-pie"><button class="mas-btn" data-act="add-ingreso"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar ingreso</button></div>
+  </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div></div>${ajusteDicCard()}
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
       ${lista.length && t.nPag===t.nFijos? `<div class="empty"><b>¡Todo pagado!</b>No quedan gastos fijos pendientes este mes.</div>` : ''}
       ${t.nFuera? `<p class="fuera-nota">${t.nFuera===1?'1 gasto no se paga este mes por su frecuencia. Lo ves':`${t.nFuera} gastos no se pagan este mes por su frecuencia. Los ves`} en «Gastos fijos».</p>` : ''}
       ${provNota(t)}
-      <button class="add-row" data-act="mas-gasto">+ Agregar gasto</button></div>
+      <div class="card-pie"><button class="mas-btn" data-act="mas-gasto"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar gasto</button></div></div>
   <div class="card" style="margin-top:16px"><div class="card-h"><h2>Distribución del gasto</h2><span class="sub">${esc(current.mesLabel)}</span></div>${donut(t)}</div>
   <div class="grid grid-an" style="margin-top:16px">${ritmoCard(t)}${presCard(t)}${topCard(t)}${compCard(t)}</div>
 `;
@@ -2882,12 +2933,28 @@ function sheetICS(){
 }
 
 /* ---------- Menú ---------- */
-function download(name, content, type){
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([content],{type})); a.download=name;
-  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+function download(name, content, type){ return guardarArchivo(name, new Blob([content],{type})); }
+/* (v3.7) Guardar un archivo: en la página privada de Claude el visor no deja descargar con un enlace, así que se usa la
+   capacidad «downloads» (te pide confirmar). Fuera de Claude (GitHub Pages, archivo local) sigue el enlace de siempre.
+   Devuelve true si se guardó (o se ofreció con el enlace). */
+let DESCARGAS=undefined;
+async function guardarArchivo(name, blob){
+  if(DESCARGAS===undefined) DESCARGAS = await claudeUse('downloads', 4000);
+  if(DESCARGAS){
+    try{ await DESCARGAS.save({filename:name, data:blob}); return true; }
+    catch(e){ const c=e&&e.code;
+      if(c==='declined') { toast('No se guardó el archivo'); return false; }
+      if(c==='rate_limited') { toast('Esperá un momento y probá de nuevo'); return false; }
+      if(c==='host_unavailable') { toast('Esta app no puede guardar archivos: abrila en el navegador o en la compu'); return false; }
+      if(c==='rejected_extension'||c==='extension_not_enabled') { toast('Ese tipo de archivo no se puede guardar desde acá'); return false; }
+      if(c!=='unavailable' && c!=='not_granted' && c!=='capability_disabled' && c!=='capability_removed'){ toast('No se pudo guardar el archivo'); return false; }
+      DESCARGAS=null; }
+  }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},60000); return true;
 }
 const MENU = {
-  async backup(){ download(`control-mensual-respaldo-${todayISO()}.json`, respaldoJSON(2),'application/json'); toast('Respaldo descargado');
+  async backup(){ if(!(await download(`control-mensual-respaldo-${todayISO()}.json`, respaldoJSON(2),'application/json'))) return; toast('Respaldo descargado');
     await marcarRespaldo(); },
   restore(){ document.getElementById('file-import').click(); },
   copiar(){ sheetCopiar(); },

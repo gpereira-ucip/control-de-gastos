@@ -2376,6 +2376,48 @@ def archivo(b):
     page.screenshot(path=str(SHOTS / 'archivo-vacio.png'))
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def resumen37(b):
+    """(v3.7) botones + al pie de Ingresos y Gastos; «Lo que vino este mes» con desglose por cuenta y PDF en la app (nube simulada)."""
+    def g(i, n, m, v): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'tarjeta', 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    gs = [g('t1', 'Mastercard Banco Nación', 400000, 2), g('t2', 'Visa Banco Nación', 300000, 2), g('t3', 'Mastercard Banco Ciudad', 200000, 3)]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}, 'ajusteDic26': 'si'},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {x['id']: {'real': '', 'pagado': False} for x in gs}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [], 'meta': {'schemaVersion': 4, 'appVersion': '3.7', 'vistoNovedades': ['3.7'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    docs = [{'id': 'd1', 'mes': '2026-12', 'clave': 'mc-nacion', 'concepto': 'Mastercard Banco Nación', 'cuenta': 'Banco Nación', 'pesos': 100000, 'usd': 10, 'percepcion': 3000, 'vence': '2026-12-02', 'pdf': {'id': 'abc123', 'nombre': 'prueba.pdf'}, 'fuente': 'Dato inventado.'},
+            {'id': 'd2', 'mes': '2026-12', 'clave': 'visa-nacion', 'concepto': 'Visa Banco Nación', 'cuenta': 'Banco Nación', 'pesos': 50000, 'usd': 0, 'percepcion': 0, 'vence': '2026-12-02', 'pdf': {'id': 'def456', 'nombre': 'prueba2.pdf'}},
+            {'id': 'd3', 'mes': '2026-12', 'clave': 'mc-ciudad', 'concepto': 'Mastercard Banco Ciudad', 'cuenta': 'Banco Ciudad', 'pesos': 20000, 'usd': 0, 'percepcion': 0, 'vence': '2026-12-03', 'pdf': {'url': 'https://example.com/r', 'nombre': 'sitio'}}]
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'resumen 3.7 {w} {theme}'
+        print(f'\n== {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha='2026-12-01T10:00:00')
+        for act, t0 in [('add-ingreso', 'Agregar ingreso'), ('mas-gasto', 'Agregar gasto')]:
+            bt = page.locator(f'#app .card-pie [data-act={act}]')
+            check(bt.count() == 1 and t0 in bt.inner_text() and bt.locator('svg path').count() == 1, f'{label}: «{t0}» al pie con el +')
+            box = bt.bounding_box(); card = page.locator(f'#app .card:has(.card-pie [data-act={act}])').bounding_box()
+            check(box['x'] + box['width'] > card['x'] + card['width'] - 40 and box['y'] > card['y'] + card['height'] - 80, f'{label}: «{t0}» abajo a la derecha')
+            check(page.locator(f'#app .card-h [data-act={act}]').count() == 0, f'{label}: ya no está el cuadrado de arriba ({act})')
+        page.click('#app .card-pie [data-act=add-ingreso]'); page.wait_for_selector('.sheet'); check('ingreso' in txt(page, '#sheet-title').lower(), f'{label}: abre la hoja de ingreso'); page.keyboard.press('Escape')
+        page.evaluate("d=>{NUBE.est='ok';NUBE.docsListos=true;NUBE.docs=d;render();}", docs); page.wait_for_timeout(200)
+        cu = txt(page, '#docs-card .doc-cu')
+        check('Banco Nación' in cu and '$ 147.000,00' in cu and 'U$S 10,00' in cu and '$ 3.000,00' in cu, f'{label}: cuánto dejar en Banco Nación (pesos, dólares y percepción) {cu!r}')
+        check('Banco Ciudad' in cu and '$ 20.000,00' in cu and '$ 167.000,00' in txt(page, '#docs-card .cu-tot'), f'{label}: Banco Ciudad y total')
+        r1 = txt(page, '#docs-card [data-key=doc-d1]')
+        check(all(x in r1 for x in ['Total en pesos del resumen', '$ 100.000,00', 'En dólares', 'Percepción a descontar', '− $ 3.000,00', 'A pagar en pesos', '$ 97.000,00']), f'{label}: desglose del resumen {r1!r}')
+        check(page.locator('#docs-card a.doc-pdf[href="https://example.com/r"][target=_blank]').count() == 1, f'{label}: el de Banco Ciudad abre en el banco')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'resumen37-{w}-{theme}.png'), full_page=True)
+        page.click('#docs-card [data-doc-pdf=d1]'); page.wait_for_selector('.sheet .vis-pdf')
+        check(txt(page, '#sheet-title') == 'Mastercard Banco Nación' and page.locator('.sheet .actions button:has-text("Descargar")').count() == 1, f'{label}: «Ver PDF» abre el visor')
+        page.keyboard.press('Escape')
+        page.click('#docs-card [data-act=doc-archivo]'); page.wait_for_selector('.sheet [data-doc-pdf=d2]'); page.click('.sheet [data-doc-pdf=d2]'); page.wait_for_selector('.sheet .vis-pdf')
+        check(txt(page, '#sheet-title') == 'Visa Banco Nación', f'{label}: el PDF también se abre desde el Archivo')
+        page.keyboard.press('Escape')
+        errs[:] = [e for e in errs if '_blob' not in e and 'ERR_FAILED' not in e and 'ERR_FILE_NOT_FOUND' not in e]
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2395,7 +2437,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
