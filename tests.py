@@ -1758,7 +1758,7 @@ def movimientos(b):
             check(fb['y'] + fb['height'] <= nb['y'] and fb['x'] + fb['width'] <= w, f'{label}: el «+» no tapa la barra ({fb} {nb})')
         page.click('.nav [data-tab=resumen]'); page.wait_for_timeout(120)
         page.click('#app .fab'); page.click('.sheet button:has-text("Un gasto")'); page.wait_for_selector('.sheet [name=desc]')
-        check('Registrar gasto' in page.inner_text('.sheet') and page.input_value('.sheet [name=fecha]') == '2026-11-15', f'{label}: el «+» abre la hoja con la fecha de hoy')
+        check('Gasto en efectivo' in page.inner_text('.sheet') and page.input_value('.sheet [name=fecha]') == '2026-11-15', f'{label}: el «+» abre la hoja con la fecha de hoy')
         page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
         check(page.locator('.sheet').count() == 1 and page.get_attribute('.sheet [name=desc]', 'aria-invalid') == 'true' and len(get(page, 'current')['movimientos']) == 3, f'{label}: vacío no guarda')
         page.fill('.sheet [name=desc]', 'Nafta de prueba'); page.fill('.sheet [name=monto]', '12000'); page.select_option('.sheet [name=categoria]', 'transporte')
