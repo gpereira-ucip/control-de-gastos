@@ -184,6 +184,7 @@ Orden de trabajo: de arriba hacia abajo. Cada corrida hace 1 a 3 ítems según s
 - [ ] 100. Auditoría final: rendimiento con 3 años de datos, accesibilidad, pruebas en iPhone/Android y pulido general.
 
 ## Pendientes / problemas abiertos
+- Pedido de Gonzalo (02/12/2026): sección «Recibos de sueldo» (ítems 37–40) con TODOS los meses anteriores, y una carpeta para el contador. En su Drive ya hay ~50 recibos (ene 2025 – ene 2026: Garrahan, OBSBA y otros con CUIT) en la carpeta «RECIBOS DE SUELDO»; se creó la carpeta «Control Mensual · Recibos de sueldo (para el contador)». Faltan los de feb–nov 2026: el portal del empleado del Garrahan pide usuario y contraseña y desde la nube no se puede entrar (hace falta la app de escritorio con el navegador, o que Gonzalo los descargue).
 - Los resúmenes de Mastercard y Visa del Banco Ciudad no tienen el PDF guardado: solo el enlace del banco (vence a los 30 días). Si se puede, bajar el PDF del mail y subirlo como asset.
 - La vista del PDF dentro de la app depende del navegador: en el celular conviene «Descargar».
 - Nota (02/12/2026): el siguiente ítem sin tildar es el 28 (gráfico de consumo y costo por servicio: leer `hist[].detalle.facturas` + `fact` del mes). El 32 tiene que sumar los archivos al respaldo. Los ítems 68 (dólares) y 75 (registro de ahorros) quedaron empezados con las compras de moneda de la v3.3.
