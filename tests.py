@@ -10,6 +10,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - novedades / versión
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
+  - (v3.9) datos de la factura (`factura`): limpieza, hoja, validación, día de vencimiento, Deshacer, Volver, recarga, cierre de mes
   - (v1.4) aviso de respaldo: aparece con datos viejos sin respaldo, «Descargar» lo apaga y anota la fecha,
     «Más tarde» lo pospone 3 días, vuelve a los 7 días, no aparece en instalación nueva
   - (v1.5) respaldo como texto: «Copiar respaldo» copia al portapapeles y anota la fecha; «Pegar respaldo»
@@ -2418,6 +2419,98 @@ def resumen37(b):
         errs[:] = [e for e in errs if '_blob' not in e and 'ERR_FAILED' not in e and 'ERR_FILE_NOT_FOUND' not in e]
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def factura(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, v, **kw): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': v, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False, **kw}
+    gs = [g('ga', 'Luz de prueba', 40000, 10, unidad='yardas', cliente={'x': 1}), g('gb', 'Agua de prueba', 9000, ''), g('gc', 'Seguro de prueba', 60000, 5, frecuencia='anual', mesPago=2)]
+    hh = {'mesLabel': 'Octubre 2026', 'ingresos': 500000, 'gastos': 100000, 'ahorro': 400000, 'guardado': '2026-11-01T10:00:00.000Z',
+          'detalle': {'porCat': {}, 'reales': {}, 'facturas': {'ga': {'nombre': 'Luz de prueba', 'unidad': 'kWh', 'desde': '2026-09-01', 'hasta': '2026-09-30', 'consumo': 230, 'monto': 38000}}}}
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': 41000, 'pagado': False, 'fact': {'desde': 'mal', 'consumo': -3}}, 'gb': {'real': '', 'pagado': False, 'fact': 'roto'},
+                        'gc': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [hh],
+            'meta': {'schemaVersion': 4, 'appVersion': '3.8', 'vistoNovedades': ['3.9'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    st = lambda page, i: get(page, 'current')['gastos'][i]
+    cg = lambda page, i: next(x for x in get(page, 'config')['gastos'] if x['id'] == i)
+    def abrir(page, i):
+        page.click(f'#app .row-main[data-act=edit-gasto][data-id={i}]'); page.wait_for_selector('.sheet #ir-fact'); page.click('.sheet #ir-fact'); page.wait_for_selector('.sheet [name=consumo]')
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'factura {w} {theme}'
+        print(f'\n== Datos de la factura (v3.9) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        c = get(page, 'current')['gastos']; a = cg(page, 'ga')
+        check('fact' not in c['ga'] and 'fact' not in c['gb'], f'{label}: datos de factura inválidos se limpian {c["ga"]} {c["gb"]}')
+        check('unidad' not in a and 'cliente' not in a and a['vence'] == 10, f'{label}: unidad y cliente inválidos se limpian {a}')
+        check(get(page, 'meta')['schemaVersion'] == 4 and get(page, 'current')['gastos']['ga']['real'] == 41000, f'{label}: sin cambio de esquema ni pérdida')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gc]'); page.wait_for_selector('.sheet [name=nombre]')
+        check(page.locator('.sheet #fact-bloque').count() == 0, f'{label}: sin bloque en un gasto que no toca este mes')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #fact-bloque')
+        check('Período, consumo, número de cliente y vencimientos' in txt(page, '.sheet #fact-bloque') and txt(page, '.sheet #ir-fact') == 'Cargar datos', f'{label}: bloque vacío en la hoja ({txt(page, ".sheet #fact-bloque")!r})')
+        page.click('.sheet #ir-fact'); page.wait_for_selector('.sheet [name=consumo]')
+        check(txt(page, '#sheet-title') == 'Factura de Luz de prueba', f'{label}: título de la hoja')
+        check('Octubre 2026' in txt(page, '.sheet #fact-prev') and '230 kWh' in txt(page, '.sheet #fact-prev') and '1/9 al 30/9' in txt(page, '.sheet #fact-prev'), f'{label}: última factura cargada ({txt(page, ".sheet #fact-prev")!r})')
+        check(page.locator('.sheet #fact-dia').is_hidden(), f'{label}: sin casilla de día sin vencimiento')
+        page.fill('.sheet [name=desde]', '2026-10-31'); page.fill('.sheet [name=hasta]', '2026-10-01'); page.fill('.sheet [name=consumo]', 'abc')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=hasta]', 'aria-invalid') == 'true' and page.get_attribute('.sheet [name=consumo]', 'aria-invalid') == 'true' and 'fact' not in st(page, 'ga'), f'{label}: fechas al revés y consumo con letras no guardan')
+        page.fill('.sheet [name=desde]', '2026-10-01'); page.fill('.sheet [name=hasta]', '2026-10-31'); page.fill('.sheet [name=consumo]', '1.245,5')
+        page.select_option('.sheet [name=unidad]', 'kWh'); page.fill('.sheet [name=cliente]', 'CL-0001')
+        page.fill('.sheet [name=vence1]', '2026-11-20'); page.fill('.sheet [name=vence2]', '2026-11-12')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=vence2]', 'aria-invalid') == 'true' and 'fact' not in st(page, 'ga'), f'{label}: 2.º vencimiento antes del 1.º no guarda')
+        page.fill('.sheet [name=vence1]', '2026-11-12'); page.fill('.sheet [name=vence2]', '2026-11-20'); page.wait_for_timeout(100)
+        check(page.locator('.sheet #fact-dia').is_visible() and 'Usar el día 12' in txt(page, '.sheet #fact-dia') and 'día 10' in txt(page, '.sheet #fact-dia') and not page.is_checked('.sheet [name=usarDia]'), f'{label}: casilla del día (sin tildar si ya tenía día)')
+        page.wait_for_timeout(250); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de la factura {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'factura-hoja-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        s = st(page, 'ga'); a = cg(page, 'ga')
+        check(s.get('fact') == {'desde': '2026-10-01', 'hasta': '2026-10-31', 'vence1': '2026-11-12', 'vence2': '2026-11-20', 'consumo': 1245.5}, f'{label}: datos del mes guardados {s.get("fact")}')
+        check(a.get('cliente') == 'CL-0001' and a.get('unidad') == 'kWh' and a['vence'] == 10 and s['real'] == 41000, f'{label}: cliente y unidad en el gasto, día sin cambiar {a}')
+        check('Datos de la factura guardados' in txt(page, '#toast') and '1.245,5 kWh' in txt(page, '#app [data-key=g-ga]'), f'{label}: toast y consumo en la fila ({txt(page, "#app [data-key=g-ga] .row-meta")!r})')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #fact-bloque')
+        bt = txt(page, '.sheet #fact-bloque')
+        check('1/10 al 31/10 · 1.245,5 kWh · vence 12/11 y 20/11 · Cliente CL-0001' in bt and txt(page, '.sheet #ir-fact') == 'Ver o editar', f'{label}: el bloque resume ({bt!r})')
+        page.fill('.sheet [name=nota]', 'nota de prueba'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(cg(page, 'ga').get('cliente') == 'CL-0001' and cg(page, 'ga')['nota'] == 'nota de prueba', f'{label}: guardar el gasto no borra el cliente')
+        abrir(page, 'ga')
+        check(page.input_value('.sheet [name=consumo]') == '1.245,5' and page.input_value('.sheet [name=vence1]') == '2026-11-12' and page.input_value('.sheet [name=cliente]') == 'CL-0001', f'{label}: la hoja trae lo guardado')
+        page.check('.sheet [name=usarDia]'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(cg(page, 'ga')['vence'] == 12 and 'ahora vence el día 12' in txt(page, '#toast'), f'{label}: usar el día de la factura ({txt(page, "#toast")!r})')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(cg(page, 'ga')['vence'] == 10 and st(page, 'ga').get('fact', {}).get('consumo') == 1245.5, f'{label}: Deshacer vuelve el día y conserva los datos')
+        # gasto sin día: la casilla viene tildada; Volver regresa a la hoja del gasto
+        abrir(page, 'gb')
+        page.fill('.sheet [name=vence1]', '2026-11-18'); page.wait_for_timeout(100)
+        check(page.locator('.sheet #fact-dia').is_visible() and page.is_checked('.sheet [name=usarDia]') and 'Todavía no tiene' in txt(page, '.sheet #fact-dia'), f'{label}: sin día: casilla tildada')
+        page.fill('.sheet [name=vence1]', '2026-12-18'); page.wait_for_timeout(100)
+        check(page.locator('.sheet #fact-dia').is_hidden(), f'{label}: vencimiento de otro mes: sin casilla')
+        page.fill('.sheet [name=vence1]', '2026-11-18'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(cg(page, 'gb')['vence'] == 18 and st(page, 'gb')['fact'] == {'vence1': '2026-11-18'}, f'{label}: gasto sin día toma el de la factura {cg(page, "gb")}')
+        abrir(page, 'gb'); page.click('.sheet button:has-text("Volver")'); page.wait_for_timeout(200)
+        check(txt(page, '#sheet-title') == 'Editar gasto fijo' and page.input_value('.sheet [name=nombre]') == 'Agua de prueba', f'{label}: Volver regresa a la hoja del gasto')
+        page.click('.sheet #ir-fact'); page.wait_for_selector('.sheet [name=vence1]')
+        page.fill('.sheet [name=vence1]', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check('fact' not in st(page, 'gb') and cg(page, 'gb')['vence'] == 18 and 'borrados' in txt(page, '#toast'), f'{label}: vaciar todo borra los datos del mes')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Gastos fijos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'factura-lista-{w}-{theme}.png'), full_page=True)
+        page.reload(); page.wait_for_selector('.hero')
+        check(st(page, 'ga')['fact']['consumo'] == 1245.5 and cg(page, 'ga')['unidad'] == 'kWh', f'{label}: se recuerda al recargar')
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        hs = get(page, 'history'); fx = hs[0]['detalle'].get('facturas', {})
+        check(set(fx) == {'ga'} and fx['ga']['consumo'] == 1245.5 and fx['ga']['unidad'] == 'kWh' and fx['ga']['cliente'] == 'CL-0001' and fx['ga']['monto'] == 41000 and fx['ga']['nombre'] == 'Luz de prueba', f'{label}: al cerrar queda en el historial {fx}')
+        check(all('fact' not in v for v in get(page, 'current')['gastos'].values()) and cg(page, 'ga').get('cliente') == 'CL-0001', f'{label}: el mes nuevo arranca sin datos de factura y conserva el cliente')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        abrir(page, 'ga')
+        check('Noviembre 2026' in txt(page, '.sheet #fact-prev') and '1.245,5 kWh' in txt(page, '.sheet #fact-prev'), f'{label}: en el mes nuevo recuerda la última factura ({txt(page, ".sheet #fact-prev")!r})')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2437,7 +2530,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

@@ -397,6 +397,8 @@ textarea.inp{min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Re
 .venc-aviso + .nudge{margin-top:12px}
 .deb-aviso + .nudge{margin-top:12px}
 .deb-btns{display:flex;gap:6px;flex:none}
+.chk-line[hidden]{display:none}
+.fact-prev{grid-column:1/-1;margin:0;font-size:12.5px;color:var(--muted)}
 .chk-line{grid-column:1/-1;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
 .chk-line input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--primary);flex:none}
 .chk-line b{display:block;font-size:14px}
@@ -613,8 +615,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '3.8';
+const VERSION = '3.9';
 const CHANGELOG = [
+  {v:'3.9', fecha:'2 dic 2026', items:[
+    'Nuevo «Datos de la factura» en cada gasto fijo: período (desde y hasta), consumo con su unidad (kWh, m³, litros o GB), número de cliente y 1.º y 2.º vencimiento.',
+    'El número de cliente y la unidad quedan guardados para los meses que vienen; el resto es de cada mes y al cerrarlo queda en el historial (para el gráfico de consumo que viene).',
+    'Si la factura vence otro día, podés usar ese día como vencimiento del gasto con una casilla. La fila del gasto muestra el consumo, y la hoja te recuerda la última factura cargada.'
+  ]},
   {v:'3.8', fecha:'1 dic 2026', items:[
     'Los montos de los resúmenes de las tarjetas pasan solos a cada tarjeta, con los dólares al lado (no pisa lo que escribiste a mano).',
     'Nuevo recuadro «Lo que te quedó del mes pasado», por cuenta (pesos y dólares aparte).',
@@ -1343,11 +1350,12 @@ function migrateData(d, from){
 
 function normalize(){
   config.ingresos ||= []; config.gastos ||= [];
-  config.gastos.forEach(g=>{ if(/^Gastos mensuales del Garrahan \(/.test(g.nombre||'')) g.nombre='Gastos mensuales del Garrahan'; }); // v3.8: sin la aclaración (pedido de Gonzalo) config.presupuestos = limpiarPresupuestos(config.presupuestos);
-  config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; });
+  config.gastos.forEach(g=>{ if(/^Gastos mensuales del Garrahan \(/.test(g.nombre||'')) g.nombre='Gastos mensuales del Garrahan'; }); // v3.8: sin la aclaración (pedido de Gonzalo)
+  config.presupuestos = limpiarPresupuestos(config.presupuestos);
+  config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; limpiarProveedor(x); });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
-  Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); });
+  Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); limpiarFact(st); });
   limpiarAhorro(current);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; });
   if(!Array.isArray(hist)) hist=[];
@@ -1793,7 +1801,7 @@ function gastoRow(x){
     <button class="check" data-act="toggle-gasto" data-id="${x.id}" aria-pressed="${!!s.pagado}" aria-label="${esc(x.nombre)}: pagado">${svg('check')}</button>
     <div class="row-main" data-act="edit-gasto" data-id="${x.id}" role="button" tabindex="0" aria-label="Editar ${esc(x.nombre)}, ${money(v)}${s.pagado?', pagado':''}">
       <div class="row-title">${esc(x.nombre)}</div>
-      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(p=>p>0&&!s.pagado?`<span class="tag warn" title="Pagaste ${money(p)} de ${money(v)}">Parcial · falta ${money(faltaDe(x,s))}</span>`:'')(sumaParciales(s))}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${(n=>n?`<span class="tag" title="${n===1?'Con comprobante':n+' comprobantes'}">${svg('clip')}<span class="sr-only">Comprobantes: </span>${n}</span>`:'')(adjDe(s).length)}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
+      <div class="row-meta">${chip(x.categoria)}${s.pagado&&s.fechaPago?`<span class="tag ok" title="Pagado el ${fechaCorta(s.fechaPago)}"><span aria-hidden="true">✓ </span><span class="sr-only">Pagado el </span>${fechaCorta(s.fechaPago)}</span>`:venceTag(x,s)}${(p=>p>0&&!s.pagado?`<span class="tag warn" title="Pagaste ${money(p)} de ${money(v)}">Parcial · falta ${money(faltaDe(x,s))}</span>`:'')(sumaParciales(s))}${(a=>a?`<span class="tag warn" title="El mes pasado: ${money(a.prev)}">▲ ${a.pct} % vs ${esc(a.mes)}</span>`:'')(aumentoDe(x))}${(n=>n?`<span class="tag" title="${n===1?'Con comprobante':n+' comprobantes'}">${svg('clip')}<span class="sr-only">Comprobantes: </span>${n}</span>`:'')(adjDe(s).length)}${(c=>c?`<span class="tag" title="Consumo de la factura${s.fact.desde&&s.fact.hasta?` del ${fechaCorta(s.fact.desde)} al ${fechaCorta(s.fact.hasta)}`:''}"><span class="sr-only">Consumo: </span>${esc(c)}</span>`:'')(consumoTxt(x,s.fact))}${x.debito===true?'<span class="tag">Débito aut.</span>':''}${frecDe(x)!=='mensual'?`<span class="tag">${FRECS[frecDe(x)].label}</span>`:''}${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
     </div>
     <div class="row-amt" data-act="edit-gasto" data-id="${x.id}" aria-hidden="true"><div class="amt">${money(v)}</div>${s.usd>0?`<div class="amt-sub" style="color:var(--primary);font-weight:600">+ ${fmtUsd(s.usd)}</div>`:''}<div class="amt-sub">${s.auto&&s.real!==''?'Del resumen':sub}</div></div>
   </div>`;
@@ -2664,6 +2672,7 @@ function sheetGasto(id){
     <p class="aum-hint" id="aum-hint" aria-live="polite"></p>
     ${id && tocaEn(x, mesCal()[0]) ? parcBloque(x, s) : ''}
     ${id && tocaEn(x, mesCal()[0]) ? adjBloque(x, s) : ''}
+    ${id && tocaEn(x, mesCal()[0]) ? factBloque(x, s) : ''}
     ${id && s.pagado ? `<div class="field"><label>Pagado el</label><input class="inp" type="date" name="fechaPago" value="${esc(s.fechaPago||'')}"></div>` : ''}
     <label class="chk-line"><input type="checkbox" name="debito" ${x.debito===true?'checked':''}><span><b>Débito automático</b><span>Cuando pase el día de vencimiento, la app te pregunta si se debitó y, si confirmás, lo marca como pagado.</span></span></label>
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota)}" placeholder="Opcional"></div>
@@ -2672,6 +2681,7 @@ function sheetGasto(id){
   const f=sheetActual?.form;
   if(f){ const upd=()=>{ frecBloque(f); gcalBloque(f,id); aumBloque(f,x,id); }; upd(); f.addEventListener('input',upd); f.addEventListener('change',upd);
     const ip=f.querySelector('#ir-parc'); if(ip) ip.onclick=()=>sheetParcial(id);
+    const ifa=f.querySelector('#ir-fact'); if(ifa) ifa.onclick=()=>sheetFactura(id);
     if(id) adjEnlazar(f, id);
     const us=f.querySelector('#usar-sug'); if(us) us.onclick=()=>{ const i=f.querySelector('[name=estimado]'); i.value=numStr(Number(us.dataset.v)); i.dispatchEvent(new Event('input',{bubbles:true})); i.focus(); }; }
 }
@@ -2721,6 +2731,91 @@ function sheetParcial(id){
       reinsertar(t.pagos ||= [], idx, p); if(desm){ marcarPago(t,true); if(fpPrev) t.fechaPago=fpPrev; }
       await saveAll(); render(); if(sheetActual?.form?.dataset.parc===id) sheetParcial(id); toast('Pago recuperado'); });
   });
+}
+/* Datos de la factura (v3.9, ítem 27): config.gastos[].cliente (texto) y .unidad (de UNIDADES) quedan para todos los meses;
+   current.gastos[id].fact = {desde, hasta, consumo, vence1, vence2} es del mes (opcional, limpiado en normalize; newMonth no lo copia)
+   y al cerrar el mes queda en hist[].detalle.facturas = {gastoId: {nombre, unidad, cliente, ...fact, monto}} para el ítem 28.
+   Sin cambio de esquema. */
+const UNIDADES = ['kWh','m³','litros','GB'];
+const isoOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v||'') && !isNaN(new Date(v+'T12:00:00').getTime());
+function limpiarFact(st){
+  if(!st || typeof st!=='object' || st.fact===undefined) return;
+  const f=st.fact; if(!f || typeof f!=='object' || Array.isArray(f)){ delete st.fact; return; }
+  const o={}; ['desde','hasta','vence1','vence2'].forEach(k=>{ if(isoOk(f[k])) o[k]=f[k]; });
+  const c=Number(f.consumo); if(f.consumo!=='' && f.consumo!=null && isFinite(c) && c>=0) o.consumo=c;
+  if(Object.keys(o).length) st.fact=o; else delete st.fact;
+}
+function limpiarProveedor(x){
+  if(x.cliente!==undefined){ const c=(typeof x.cliente==='string'||typeof x.cliente==='number') ? String(x.cliente).trim().slice(0,40) : ''; if(c) x.cliente=c; else delete x.cliente; }
+  if(x.unidad!==undefined && !UNIDADES.includes(x.unidad)) delete x.unidad;
+}
+const consumoTxt = (x, f) => f && f.consumo!=null ? `${numStr(f.consumo)}${x.unidad?' '+x.unidad:''}` : '';
+function factResumen(x, f){
+  if(!f) return '';
+  const p=[];
+  if(f.desde && f.hasta) p.push(`${fechaCorta(f.desde)} al ${fechaCorta(f.hasta)}`); else if(f.desde) p.push('desde el '+fechaCorta(f.desde)); else if(f.hasta) p.push('hasta el '+fechaCorta(f.hasta));
+  if(f.consumo!=null) p.push(x.unidad ? consumoTxt(x,f) : 'consumo '+numStr(f.consumo));
+  if(f.vence1) p.push('vence '+fechaCorta(f.vence1)+(f.vence2?' y '+fechaCorta(f.vence2):''));
+  else if(f.vence2) p.push('2.º venc. '+fechaCorta(f.vence2));
+  return p.join(' · ');
+}
+// Día del 1.er vencimiento si cae en el mes abierto (si no, 0).
+function diaDeFact(iso){ if(!isoOk(iso)) return 0; const [m,y]=mesCal(), [yy,mm,dd]=iso.split('-').map(Number); return (yy===y && mm-1===m) ? dd : 0; }
+function factPrevia(id){
+  for(const h of (hist||[])){ const f=h?.detalle?.facturas?.[id]; if(f && typeof f==='object') return {f, mes:h.mesLabel}; }
+  return null;
+}
+function factDelMes(){
+  const out={}; gastosDelMes().forEach(x=>{ const st=current.gastos[x.id], f=st?.fact; if(f) out[x.id]={nombre:x.nombre, ...(x.unidad?{unidad:x.unidad}:{}), ...(x.cliente?{cliente:x.cliente}:{}), ...f, monto:eff(st.real,x.estimado)}; });
+  return Object.keys(out).length ? out : undefined;
+}
+function factBloque(x, s){
+  const r=factResumen(x, s.fact), cli=x.cliente ? 'Cliente '+x.cliente : '';
+  const txt = (r||cli) ? [r, cli].filter(Boolean).join(' · ') : 'Período, consumo, número de cliente y vencimientos.';
+  return `<div class="sug parc" id="fact-bloque"><span><b>Datos de la factura</b><br>${esc(txt)}</span><button type="button" class="link" id="ir-fact">${s.fact||x.cliente?'Ver o editar':'Cargar datos'}</button></div>`;
+}
+function sheetFactura(id){
+  const x=config.gastos.find(g=>g.id===id), st=current.gastos[id]; if(!x || !st) return;
+  const f=st.fact||{}, pv=factPrevia(id);
+  const guardar=async(form,fd)=>{
+    const errores={}, g=k=>String(fd.get(k)||'').trim(), o={};
+    ['desde','hasta','vence1','vence2'].forEach(k=>{ const v=g(k); if(v){ if(isoOk(v)) o[k]=v; else errores[k]='Elegí una fecha válida'; } });
+    if(o.desde && o.hasta && o.hasta<o.desde) errores.hasta='Tiene que ser igual o posterior a «Desde»';
+    if(o.vence1 && o.vence2 && o.vence2<o.vence1) errores.vence2='El 2.º vencimiento va después del 1.º';
+    const cr=leerMonto(g('consumo')); if(cr.error) errores.consumo='Escribí solo el número, por ejemplo 245 o 12,5'; else if(cr.n!=='') o.consumo=cr.n;
+    const cliente=g('cliente').slice(0,40), unidad=UNIDADES.includes(fd.get('unidad'))?fd.get('unidad'):'';
+    if(!validarForm(form, errores)) return false;
+    const s=current.gastos[id], cur=current, cfg=config; if(!s || !config.gastos.includes(x)){ toast('Ese gasto ya no está'); return; }
+    const prev={fact:s.fact, cliente:x.cliente, unidad:x.unidad, vence:x.vence};
+    if(Object.keys(o).length) s.fact=o; else delete s.fact;
+    if(cliente) x.cliente=cliente; else delete x.cliente;
+    if(unidad) x.unidad=unidad; else delete x.unidad;
+    const dia = fd.get('usarDia')==='on' ? diaDeFact(o.vence1) : 0, cambiaDia = dia>0 && dia!==Number(x.vence);
+    if(cambiaDia) x.vence=dia;
+    await saveAll(); render();
+    toast(cambiaDia ? `Datos guardados · ahora vence el día ${dia}` : (s.fact||x.cliente ? 'Datos de la factura guardados' : 'Datos de la factura borrados'), async()=>{
+      if(current!==cur || config!==cfg){ toast('Ya no se puede deshacer'); return; }
+      const t=current.gastos[id]; if(t){ if(prev.fact) t.fact=prev.fact; else delete t.fact; }
+      ['cliente','unidad'].forEach(k=>{ if(prev[k]!==undefined) x[k]=prev[k]; else delete x[k]; }); x.vence=prev.vence;
+      await saveAll(); render(); toast('Datos de la factura como antes'); });
+  };
+  const fecha=(n,l)=>`<div class="field"><label>${l}</label><input class="inp" type="date" name="${n}" value="${esc(f[n]||'')}"></div>`;
+  openSheet({title:`Factura de ${esc(x.nombre)}`, actions:[{label:'Volver',cls:'ghost',fn:()=>{ sheetGasto(id); }},{label:'Guardar',primary:true,fn:guardar}], body:`
+    <p class="sheet-note">Lo que dice la factura de ${esc(current.mesLabel)}. Todo es opcional. El número de cliente y la unidad quedan para los meses que vienen.</p>
+    <div class="fields">
+      <div class="field full"><label>Número de cliente</label><input class="inp" name="cliente" value="${esc(x.cliente||'')}" maxlength="40" autocomplete="off" placeholder="Opcional"></div>
+      ${fecha('desde','Período desde')}${fecha('hasta','Período hasta')}
+      <div class="field"><label>Consumo</label><input class="inp" name="consumo" inputmode="decimal" value="${numStr(f.consumo)}" placeholder="Ej: 245" autocomplete="off"></div>
+      <div class="field"><label>Unidad</label><select class="inp" name="unidad"><option value="">Sin unidad</option>${UNIDADES.map(u=>`<option value="${u}" ${u===x.unidad?'selected':''}>${u}</option>`).join('')}</select></div>
+      ${fecha('vence1','1.er vencimiento')}${fecha('vence2','2.º vencimiento')}
+      <label class="chk-line" id="fact-dia" hidden><input type="checkbox" name="usarDia" ${x.vence?'':'checked'}><span><b></b><span></span></span></label>
+      ${pv ? `<p class="fact-prev" id="fact-prev">Última factura cargada (${esc(pv.mes||'')}): ${esc(factResumen({unidad:pv.f.unidad}, pv.f)||'sin datos')}</p>` : ''}
+    </div>`});
+  const fm=sheetActual?.form; if(!fm) return; fm.dataset.fact=id;
+  const upd=()=>{ const l=fm.querySelector('#fact-dia'); if(!l) return; const d=diaDeFact(String(fm.querySelector('[name=vence1]').value||''));
+    l.hidden = !(d>0 && d!==Number(x.vence));
+    if(!l.hidden){ l.querySelector('b').textContent=`Usar el día ${d} como vencimiento de ${x.nombre}`; l.querySelector('b + span').textContent = x.vence ? `Ahora figura el día ${x.vence}. Cambia el aviso y el calendario.` : 'Todavía no tiene día de vencimiento.'; } };
+  upd(); fm.addEventListener('input',upd); fm.addEventListener('change',upd);
 }
 /* Frecuencia en la hoja del gasto (v2.6): muestra «Se paga en» si no es mensual, explica los meses y el próximo pago,
    y oculta «Real este mes» si este mes no toca. */
@@ -2828,7 +2923,7 @@ function sheetCerrar(){
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(),
+          adjuntos:adjDelMes(), facturas:factDelMes(),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
