@@ -146,6 +146,7 @@ V10 = {
 
 def new_page(b, w, h, theme=None, seed=None, fecha=None, init=None):
     ctx = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+    ctx.add_init_script('window.CM_MAS_ABIERTO = true')  # (v4.0) «Más opciones» de la hoja del gasto abierto en las pruebas viejas
     if init: ctx.add_init_script(init)
     if fecha: ctx.clock.set_fixed_time(fecha)  # 'AAAA-MM-DDTHH:MM:SS' (hora local)
     # Google Fonts es el único recurso externo permitido (con respaldo del sistema): sin red, se responde vacío.
@@ -1666,13 +1667,16 @@ def analisis(b):
     ctx, page, errs = new_page(b, 390, 844, seed=seed(3), fecha=F)
     check(get(page, 'meta')['schemaVersion'] == 4 and get(page, 'pre-migracion-esquema-3') is not None and get(page, 'config')['presupuestos'] == {}, 'esquema 4, copia pre-migración y presupuestos vacíos')
     check(page.evaluate('totals().gastos') == 450000 and len(get(page, 'config')['gastos']) == 2 and len(get(page, 'current')['movimientos']) == 4, 'no se pierde nada')
-    check(page.locator('#aviso-pres').count() == 0 and 'Armar presupuesto' in txt(page, '[data-key=pres]'), 'sin topes: invitación a armar el presupuesto')
+    check(page.locator('#aviso-pres').count() == 0 and 'Armar presupuesto' in page.evaluate('presCard(totals())'), 'sin topes: invitación a armar el presupuesto')
+    check(page.locator('#app [data-key=pres]').count() == 0 and page.locator('#app [data-key=ritmo]').count() == 0 and page.locator('#app [data-act=analisis]').count() == 1, '(v4.0) el Resumen ya no muestra ritmo ni presupuesto: enlace «Análisis del mes»')
     check(not errs, f'sin errores {errs}'); ctx.close()
     P0 = {'comida': 100000, 'ocio': 30000}
     for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
         label = f'resumen {w} {theme}'
         print(f'\n== Resumen y presupuesto (v2.11) {label}')
         ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(4, dict(P0)), fecha=F)
+        page.click('#app [data-act=analisis]'); page.wait_for_selector('.sheet .an-sheet [data-key=ritmo]')
+        check(txt(page, '#sheet-title') == 'Análisis del mes', f'{label}: hoja «Análisis del mes»')
         r = txt(page, '[data-key=ritmo]')
         check('Día 15 de 30' in r and '$ 28.125' in r and '$ 8.333' in r and '$ 325.000' in r and '$ 250.000' in r, f'{label}: ritmo del mes ({r!r})')
         tops = page.evaluate("[...document.querySelectorAll('[data-key=top5] .top-row')].map(e=>e.dataset.key.slice(2))")
@@ -1684,6 +1688,10 @@ def analisis(b):
         pr = page.evaluate("[...document.querySelectorAll('[data-key=pres] .pres-row')].map(e=>[e.dataset.key.slice(3), e.className.split(' ').pop()])")
         check(pr == [['ocio', 'over'], ['comida', 'warn']], f'{label}: barras del presupuesto {pr}')
         check('Te pasaste $ 10.000 · 133 %' in txt(page, '[data-key=pr-ocio]') and 'Quedan $ 20.000 · 80 %' in txt(page, '[data-key=pr-comida]'), f'{label}: textos de las barras')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Análisis del mes {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'analisis-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
         a = txt(page, '#aviso-pres')
         check('Te pasaste del presupuesto de Ocio' in a and page.locator('#aviso-pres .va-row').count() == 2 and 'danger' in page.get_attribute('#aviso-pres', 'class'), f'{label}: aviso de presupuesto')
         check(page.locator('#aviso-cierre').count() == 0, f'{label}: a mitad de mes no recuerda el cierre')
@@ -1692,7 +1700,8 @@ def analisis(b):
         no_hscroll(page, w, label)
         page.screenshot(path=str(SHOTS / f'resumen-an-{w}-{theme}.png'), full_page=True)
         # hoja del presupuesto
-        page.click('[data-key=pres] [data-act=presupuesto]'); page.wait_for_selector('.sheet [name=p_comida]')
+        page.click('#app [data-act=analisis]'); page.wait_for_selector('.sheet [data-key=pres]')
+        page.click('.sheet [data-key=pres] [data-act=presupuesto]'); page.wait_for_selector('.sheet [name=p_comida]')
         check(page.input_value('.sheet [name=p_comida]') == '100.000' and page.input_value('.sheet [name=p_salud]') == '' and page.locator('.sheet .pres-fields .inp').count() == 10, f'{label}: hoja con los valores actuales')
         page.wait_for_timeout(400); malos = page.evaluate(AUDIT_JS)
         check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
@@ -1700,7 +1709,7 @@ def analisis(b):
         page.fill('.sheet [name=p_salud]', 'abc'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
         check(page.locator('.sheet').count() == 1 and page.get_attribute('.sheet [name=p_salud]', 'aria-invalid') == 'true' and get(page, 'config')['presupuestos'] == P0, f'{label}: monto inválido no guarda')
         page.fill('.sheet [name=p_salud]', '20.000'); page.fill('.sheet [name=p_ocio]', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
-        check(get(page, 'config')['presupuestos'] == {'comida': 100000, 'salud': 20000} and page.locator('[data-key=pr-ocio]').count() == 0, f'{label}: guarda y quita el vacío')
+        check(get(page, 'config')['presupuestos'] == {'comida': 100000, 'salud': 20000} and 'pr-ocio' not in page.evaluate('presCard(totals())'), f'{label}: guarda y quita el vacío')
         page.click('#toast-undo'); page.wait_for_timeout(300)
         check(get(page, 'config')['presupuestos'] == P0, f'{label}: Deshacer vuelve al anterior')
         # registrar un gasto que pasa el tope
@@ -1711,12 +1720,13 @@ def analisis(b):
         page.click('.nav [data-tab=resumen]'); page.wait_for_timeout(150)
         check('Te pasaste en 2 categorías' in txt(page, '#aviso-pres'), f'{label}: el aviso se actualiza')
         page.reload(); page.wait_for_selector('.hero')
-        check(get(page, 'config')['presupuestos'] == P0 and page.locator('[data-key=pres] .pres-row').count() == 2, f'{label}: se recuerda al recargar')
+        check(get(page, 'config')['presupuestos'] == P0 and page.evaluate('presCard(totals())').count('class="pres-row') == 2, f'{label}: se recuerda al recargar')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
     print('\n== Resumen: recordatorio de cierre')
     ctx, page, errs = new_page(b, 390, 844, seed=seed(4, {}), fecha='2026-11-28T10:00:00')
     check('Faltan 2 días para fin de mes' in txt(page, '#aviso-cierre') and 'queda 1 gasto fijo' in txt(page, '#aviso-cierre'), 'faltan 2 días, con pendientes')
-    check('Disponible por día' in txt(page, '[data-key=ritmo]') and '3 días que quedan' in txt(page, '[data-key=ritmo]'), 'ritmo con los días que quedan')
+    rt = page.evaluate('ritmoCard(totals())')
+    check('Disponible por día' in rt and '3 días que quedan' in rt, 'ritmo con los días que quedan')
     malos = page.evaluate(AUDIT_JS)
     check(not malos, f'contraste AA con el recordatorio {malos[:3]}')
     page.click('#aviso-cierre [data-act=cerrar-mes]'); page.wait_for_selector('.sheet'); 
@@ -1731,7 +1741,7 @@ def analisis(b):
     check('Hoy termina noviembre' in txt(page, '#aviso-cierre'), 'otro día vuelve: «Hoy termina noviembre»')
     check(not errs, f'sin errores {errs}'); ctx.close()
     ctx, page, errs = new_page(b, 390, 844, seed=seed(4, {}, 'Octubre 2026', hist=False), fecha=F)
-    check('Octubre 2026 ya terminó' in txt(page, '#aviso-cierre') and 'Mes terminado' in txt(page, '[data-key=ritmo]') and page.locator('[data-key=comp]').count() == 0, 'mes pasado: recordatorio, ritmo cerrado y sin comparación')
+    check('Octubre 2026 ya terminó' in txt(page, '#aviso-cierre') and 'Mes terminado' in page.evaluate('ritmoCard(totals())') and page.evaluate('compCard(totals())') == '', 'mes pasado: recordatorio, ritmo cerrado y sin comparación')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
 def movimientos(b):
@@ -1953,7 +1963,8 @@ def experiencia(b):
         page.click('#btn-privado'); page.wait_for_timeout(200)
         check('$ 400.000' in txt(page, '.hero') and get(page, 'meta')['privado'] is False, f'{label}: «Mostrar montos» vuelve todo')
         # simulador
-        page.click('[data-key=ritmo] [data-act=simular]'); page.wait_for_selector('.sheet #sim-res')
+        page.click('#app [data-act=analisis]'); page.wait_for_selector('.sheet [data-key=ritmo]')
+        page.click('.sheet [data-key=ritmo] [data-act=simular]'); page.wait_for_selector('.sheet #sim-res')
         check('Sin cambios todavía' in txt(page, '.sheet #sim-res') and '$ 400.000' in txt(page, '.sheet #sim-res'), f'{label}: simulador abre con el ahorro de hoy')
         page.fill('.sheet [name=ing]', '10'); page.wait_for_timeout(100)
         check('$ 500.000' in txt(page, '.sheet #sim-res') and '$ 100.000 más por mes: $ 1.200.000 más en un año' in txt(page, '.sheet #sim-res'), f'{label}: aumento de ingresos ({txt(page, ".sheet #sim-res")!r})')
@@ -1972,7 +1983,7 @@ def experiencia(b):
         page.click('.appbar [data-act=menu]'); page.click('.sheet [data-run=acerca]'); page.wait_for_selector('.sheet .guia')
         a = txt(page, '.sheet')
         check(f"Versión {page.evaluate('VERSION')}" in a and 'Gonzalo Gabriel Pereira' in a and page.locator('.sheet .guia dt').count() == 6, f'{label}: Acerca de')
-        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        page.wait_for_timeout(300); page.wait_for_function("getComputedStyle(document.getElementById('toast')).opacity === '0' || getComputedStyle(document.getElementById('toast')).opacity === '1'"); malos = page.evaluate(AUDIT_JS)
         check(not malos, f'{label}: contraste AA en Acerca de {malos[:3]}')
         page.click('.sheet [data-run=novedades]'); page.wait_for_selector('.sheet .nov')
         check('Versión 3.0' in page.inner_text('.sheet'), f'{label}: «Ver novedades» desde Acerca de')
@@ -2183,6 +2194,7 @@ def comprobantes(b):
     print('\n== Comprobantes sin IndexedDB')
     ctx = b.new_context(viewport={'width': 390, 'height': 844})
     ctx.add_init_script("Object.defineProperty(window, 'indexedDB', {get(){ return undefined; }})")
+    ctx.add_init_script('window.CM_MAS_ABIERTO = true')
     page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(URL); page.wait_for_selector('.hero')
     page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
@@ -2259,7 +2271,7 @@ def ahorro(b):
         h0 = get(page, 'history')[0]; c = get(page, 'current')
         check(h0['ahorro'] == 550000 and h0['ahorroProyectado'] == 600000 and h0['ahorroReal'] == 550000 and h0['pasa'] == 250000 and h0['monedas'][0]['cantidad'] == 200, f'{label}: historial con real, moneda y saldo {h0}')
         check(c['mesLabel'] == 'Diciembre 2026' and c['traes'] == {'monto': 250000, 'de': 'Noviembre 2026'} and 'ahorro' not in c, f'{label}: el mes nuevo trae el saldo {c.get("traes")}')
-        check('traés: $ 250.000 de noviembre' in txt(page, '.hero-main').lower(), f'{label}: «Traés» arriba ({txt(page, ".hero-main")!r})')
+        check('incluye $ 250.000 de noviembre' in txt(page, '.hero-main').lower(), f'{label}: (v4.0) «Incluye … de noviembre» arriba ({txt(page, ".hero-main")!r})')
         check(page.evaluate("totals().traes") == 250000 and page.evaluate("totals().ahorro") == 700000, f'{label}: el saldo no se mezcla con el ahorro del mes')
         page.click('.nav [data-tab=historial]'); page.wait_for_timeout(200)
         check('USD 300' in txt(page, '#app'), f'{label}: historial con la moneda total')
@@ -2511,6 +2523,130 @@ def factura(b):
         check('Noviembre 2026' in txt(page, '.sheet #fact-prev') and '1.245,5 kWh' in txt(page, '.sheet #fact-prev'), f'{label}: en el mes nuevo recuerda la última factura ({txt(page, ".sheet #fact-prev")!r})')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def paquete_url(d):
+    import base64
+    raw = json.dumps(d, ensure_ascii=False, separators=(',', ':')).encode()
+    return URL + '#paquete=' + base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+def simple40(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, c='servicios', nota=''): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': '', 'nota': nota, 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    gs = [g('t1', 'Tarjeta de crédito Mastercard Banco Nación', 800000, 'tarjeta'), g('t2', 'Tarjeta de crédito Visa Banco Ciudad', 800000, 'tarjeta'),
+          g('c1', 'Colegio (de prueba)', 500000, 'educacion', 'Escuela de prueba'), g('k1', 'Cochera (Auto)', 300000, 'transporte', 'Monto actualizado'),
+          g('s1', 'Consultas de prueba', 0, 'salud'), g('l1', 'Luz de prueba', 60000, 'servicios', 'Rango: $50.000 - $100.000')]
+    ings = [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 1000000, 'nota': ''}, {'id': 'i2', 'nombre': 'Guardias en Hospital X', 'estimado': 200000, 'nota': ''}]
+    seed = {'config': {'ingresos': ings, 'gastos': gs, 'presupuestos': {}, 'ajusteDic26': 'si'},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {x['id']: {'real': '', 'pagado': False} for x in gs}, 'ingresos': {'i1': {'real': '', 'cobrado': False}, 'i2': {'real': '', 'cobrado': False}},
+                        'movimientos': [{'id': 'm1', 'desc': 'Súper de prueba', 'monto': 85000, 'categoria': 'comida', 'fecha': '2026-12-01', 'ts': 1}], 'traes': {'monto': 300000, 'de': 'Noviembre 2026'}},
+            'history': [], 'meta': {'schemaVersion': 4, 'appVersion': '3.9', 'vistoNovedades': ['4.0'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796100000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-02T10:00:00'
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def doc(clave, concepto, pesos, usd=0, perc=0, mes='2026-12'):
+        return {'id': f'{mes}-{clave}', 'mes': mes, 'clave': clave, 'concepto': concepto, 'cuenta': 'Banco de prueba', 'pesos': pesos, 'usd': usd, 'percepcion': perc, 'vence': '2026-12-03', 'fuente': 'Prueba', 'pdf': {'id': 'no-se-usa'}}
+    paq = {'v': 1, 'titulo': 'Resúmenes de prueba', 'limpiarNotas': True, 'fechaPago': '2026-12-01',
+           'docs': [doc('mc-nacion', 'Mastercard de prueba', 110000, 10, 3000), doc('visa-ciudad', 'Visa de prueba', 220000), doc('expensas', 'Expensas de prueba', 99000)],
+           'pagados': ['mc-nacion', 'visa-ciudad'],
+           'cambios': [{'t': 'g', 'busca': 'colegio', 'nombre': 'Escuela de prueba', 'nota': ''}, {'t': 'g', 'busca': 'cochera (auto)', 'estimado': 310000},
+                       {'t': 'g', 'busca': 'mastercard banco nacion', 'nombre': 'Mastercard Banco Nación', 'estimado': 107000}, {'t': 'i', 'busca': 'hospital x', 'eventual': True}, {'t': 'g', 'busca': 'no existe', 'estimado': 1}]}
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'v4.0 {w} {theme}'
+        print(f'\n== Resumen simple, ingresos eventuales, sumar y enlace (v4.0) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        hero = txt(page, '.hero')
+        check('Incluye $ 300.000 de noviembre' in hero and hero.index('Incluye') < hero.index('Falta pagar'), f'{label}: «Incluye … de noviembre» arriba de «Falta pagar» ({hero[:160]!r})')
+        check('acumulado' in txt(page, '.hero [data-f=movimientos]'), f'{label}: variables acumuladas')
+        check(page.locator('#app [data-key=ritmo], #app [data-key=pres], #app [data-key=top5], #app [data-key=comp], #app #traes-card').count() == 0, f'{label}: el Resumen no muestra ritmo, presupuesto, top, comparación ni «lo que te quedó»')
+        check('151f3a' in page.evaluate("getComputedStyle(document.querySelector('.logo')).backgroundImage").lower() or '21, 31, 58' in page.evaluate("getComputedStyle(document.querySelector('.logo')).backgroundImage"), f'{label}: logo azul marino')
+        check(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--primary').trim().toLowerCase()") in ('#2b4c8c', '#8db0f2'), f'{label}: color principal azul')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=analisis]')
+        check(page.locator('.sheet [data-run=traes]').count() == 1 and 'Lo que te quedó de noviembre' in txt(page, '.sheet [data-run=traes]'), f'{label}: menú con Análisis y «Lo que te quedó de noviembre»')
+        page.click('.sheet [data-run=traes]'); page.wait_for_selector('.sheet [name=c0]')
+        check('Lo que te quedó de noviembre' in txt(page, '#sheet-title'), f'{label}: hoja por cuenta desde el menú'); page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        # enlace de actualización
+        page.goto(paquete_url(paq)); page.reload(); page.wait_for_selector('.sheet .paq-l')
+        check('#paquete' not in page.url, f'{label}: el enlace se borra de la dirección')
+        lis = page.evaluate("[...document.querySelectorAll('.sheet .paq-l li')].map(l=>l.innerText.replace(/\\u00a0/g,' '))")
+        check(any('Mastercard' in l and '$ 107.000,00 + U$S 10,00 · pagado' in l and 'Mastercard Banco Nación' in l for l in lis) and not any('no existe' in l for l in lis), f'{label}: la hoja muestra los cambios en una línea por ítem {lis}')
+        check(any('Notas' in l and '2 notas' in l for l in lis) and any('Cochera' in l and '$ 310.000' in l for l in lis) and any('eventual' in l for l in lis), f'{label}: notas, cochera e ingreso eventual')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja del enlace {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v40-enlace-{w}-{theme}.png'))
+        page.click('.sheet button:has-text("Ahora no")'); page.wait_for_timeout(300)
+        check(get(page, 'current')['gastos']['t1']['real'] == '' and get(page, 'docs') is None, f'{label}: «Ahora no» no cambia nada')
+        page.goto(paquete_url(paq)); page.reload(); page.wait_for_selector('.sheet .paq-l')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        c = get(page, 'current')['gastos']; cf = {x['id']: x for x in get(page, 'config')['gastos']}
+        check(c['t1']['real'] == 107000 and c['t1']['usd'] == 10 and c['t1']['pagado'] and c['t1']['fechaPago'] == '2026-12-01', f'{label}: Mastercard con el monto, dólares y pagada {c["t1"]}')
+        check(c['t2']['real'] == 220000 and c['t2']['pagado'] and c['k1']['real'] == '' and cf['k1']['estimado'] == 310000, f'{label}: Visa pagada y cochera 310.000')
+        check(cf['t1']['nombre'] == 'Mastercard Banco Nación' and cf['t1']['estimado'] == 107000 and cf['c1']['nombre'] == 'Escuela de prueba' and cf['c1']['nota'] == '' and cf['l1']['nota'] == '' and cf['k1']['nota'] == '', f'{label}: nombres, estimados y notas')
+        check(get(page, 'config')['ingresos'][1].get('eventual') is True and get(page, 'antes-de-paquete') is not None, f'{label}: ingreso eventual y copia previa')
+        check('2 montos' in txt(page, '#toast'), f'{label}: aviso (las expensas no tienen gasto en estos datos) ({txt(page, "#toast")!r})')
+        dc = txt(page, '#docs-card')
+        check('Expensas de prueba' in dc and 'Mastercard de prueba' not in dc, f'{label}: «Lo que vino» solo con lo que falta pagar')
+        page.click('#toast-undo'); page.wait_for_timeout(400)
+        check(get(page, 'current')['gastos']['t1']['real'] == '' and get(page, 'config')['gastos'][0]['nombre'].startswith('Tarjeta') and get(page, 'docs') == [], f'{label}: Deshacer deja todo como antes')
+        page.goto(paquete_url(paq)); page.reload(); page.wait_for_selector('.sheet .paq-l'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        page.reload(); page.wait_for_selector('.hero')
+        check(len(get(page, 'docs')) == 3 and 'Expensas de prueba' in txt(page, '#docs-card') and get(page, 'current')['gastos']['t1']['pagado'], f'{label}: los resúmenes quedan en el dispositivo al recargar')
+        page.goto(URL + '#paquete=xx!'); page.reload(); page.wait_for_selector('.hero'); page.wait_for_timeout(200)
+        check(page.locator('.sheet').count() == 0, f'{label}: enlace roto: no abre nada')
+        # ingreso eventual: mes nuevo → posibles
+        check('Eventual' in txt(page, '#app [data-key=i-i2]'), f'{label}: etiqueta «Eventual»')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el Resumen {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'v40-resumen-{w}-{theme}.png'), full_page=True)
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        check(get(page, 'current')['ingresos']['i2'].get('fuera') is True and page.locator('#app [data-key=ip-i2]').count() == 1 and page.locator('#app [data-key=i-i2]').count() == 0, f'{label}: el mes nuevo lo deja en «Posibles este mes»')
+        t0 = page.evaluate('totals().ingresos')
+        check(t0 == 1000000, f'{label}: el eventual no suma ({t0})')
+        page.click('#app [data-act=ing-sumar][data-id=i2]'); page.wait_for_timeout(300)
+        check(page.evaluate('totals().ingresos') == 1200000 and 'fuera' not in get(page, 'current')['ingresos']['i2'], f'{label}: «Sumar» lo suma este mes')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(page.evaluate('totals().ingresos') == 1000000, f'{label}: Deshacer lo saca')
+        page.click('#app [data-act=ing-sumar][data-id=i2]'); page.wait_for_timeout(300)
+        page.click('#app .row-main[data-act=edit-ingreso][data-id=i2]'); page.wait_for_selector('.sheet [name=tipo]')
+        check(page.is_checked('.sheet [name=tipo][value=eventual]') and txt(page, '.sheet #lbl-ing-est') == 'Monto habitual', f'{label}: hoja del ingreso eventual')
+        page.click('.sheet button:has-text("Este mes no")'); page.wait_for_timeout(300)
+        check(get(page, 'current')['ingresos']['i2'].get('fuera') is True, f'{label}: «Este mes no» lo vuelve a posibles')
+        page.click('#app .row-main[data-act=edit-ingreso][data-id=i1]'); page.wait_for_selector('.sheet [name=tipo]')
+        page.check('.sheet [name=tipo][value=eventual]'); page.wait_for_timeout(100)
+        check('Posibles este mes' in txt(page, '.sheet #tipo-hint'), f'{label}: explica qué pasa con un eventual')
+        page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        # nuevo ingreso eventual: este mes suma
+        page.click('#app [data-act=add-ingreso]'); page.wait_for_selector('.sheet [name=nombre]')
+        page.fill('.sheet [name=nombre]', 'Guardia suelta de prueba'); page.fill('.sheet [name=estimado]', '50000'); page.check('.sheet [name=tipo][value=eventual]')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        ni = get(page, 'config')['ingresos'][-1]
+        check(ni['eventual'] is True and page.evaluate('totals().ingresos') == 1050000, f'{label}: un eventual nuevo suma este mes')
+        # hoja del gasto: más corta y «Sumar a este mes»
+        page.evaluate('window.CM_MAS_ABIERTO = false; ui.gastoMas = undefined')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=s1]'); page.wait_for_selector('.sheet [name=sumar]')
+        check(not page.is_visible('.sheet [name=categoria]') and page.is_visible('.sheet [name=real]') and page.is_visible('.sheet #g-mas summary'), f'{label}: «Más opciones» cerrado por defecto')
+        page.fill('.sheet [name=sumar]', '20.000'); page.wait_for_timeout(100)
+        check('$ 20.000' in txt(page, '.sheet #sumar-hint'), f'{label}: dice cómo va a quedar')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja del gasto {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v40-gasto-{w}-{theme}.png'))
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(get(page, 'current')['gastos']['s1']['real'] == 20000 and 'Sumado $ 20.000' in txt(page, '#toast'), f'{label}: suma al mes')
+        check('vs est' not in txt(page, '#app [data-key=g-s1]'), f'{label}: sin estimado no compara')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=s1]'); page.wait_for_selector('.sheet [name=sumar]')
+        page.fill('.sheet [name=sumar]', '5000'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(get(page, 'current')['gastos']['s1']['real'] == 25000, f'{label}: se acumula')
+        page.click('#app .row-main[data-act=edit-gasto][data-id=s1]'); page.wait_for_selector('.sheet [name=sumar]')
+        page.click('.sheet #g-mas summary'); page.fill('.sheet [name=vence]', '45'); page.click('.sheet #g-mas summary'); page.wait_for_timeout(100)
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        check(page.evaluate("document.querySelector('.sheet #g-mas').open") and page.get_attribute('.sheet [name=vence]', 'aria-invalid') == 'true', f'{label}: un error dentro de «Más opciones» lo abre')
+        page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=s1]'); page.wait_for_selector('.sheet #g-mas')
+        check(page.evaluate("document.querySelector('.sheet #g-mas').open"), f'{label}: recuerda «Más opciones» abierto')
+        page.keyboard.press('Escape')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    m = json.loads(pathlib.Path(HTML).with_name('manifest.json').read_text())
+    check(m['theme_color'].lower() == '#151f3a', 'manifest azul marino')
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2530,7 +2666,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
