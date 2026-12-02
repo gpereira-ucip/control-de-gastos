@@ -638,8 +638,9 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.0';
+const VERSION = '4.0.1';
 const CHANGELOG = [
+  {v:'4.0.1', fecha:'2 dic 2026', items:['El archivo que te manda Claude ya trae adentro tus gastos y los montos de los resúmenes: aunque lo abras en un navegador sin datos, las tarjetas aparecen con lo que dice cada resumen (no más $ 800.000 de ejemplo).']},
   {v:'4.0', fecha:'2 dic 2026', items:[
     'Vuelve tu logo original (la billetera azul con la moneda) y toda la app pasa al azul marino del ícono: ya no hay verde petróleo.',
     'Resumen más simple: arriba, «Incluye $ … de noviembre», y debajo lo que falta pagar y lo que te quedaría. Variables dice «acumulado», porque va sumando lo que gastás.',
@@ -1474,6 +1475,10 @@ async function load(){
   const from = hadData ? (Number(meta.schemaVersion)||0) : SCHEMA_VERSION;
   try{ config = raw.config?JSON.parse(raw.config):DEFAULT_CONFIG(); }catch(e){ config=DEFAULT_CONFIG(); }
   try{ current = raw.current?JSON.parse(raw.current):newMonth(config, nowLabel()); }catch(e){ current=newMonth(config, nowLabel()); }
+  /* (v4.0.1) El archivo personal que Claude le manda a Gonzalo trae window.CM_BASE = {config, current} (sus gastos, sin pasar por GitHub):
+     si en este navegador todavía no hay datos, arranca con eso y no con los valores de ejemplo. */
+  const BASE = window.CM_BASE && typeof window.CM_BASE==='object' && window.CM_BASE.config ? window.CM_BASE : null;
+  if(!hadData && BASE){ try{ config=JSON.parse(JSON.stringify(BASE.config)); current=BASE.current?JSON.parse(JSON.stringify(BASE.current)):newMonth(config, nowLabel()); }catch(e){} }
   try{ hist = raw.history?JSON.parse(raw.history):[]; }catch(e){ hist=[]; }
   try{ const th=await storeGet('theme'); if(th) document.documentElement.dataset.theme=th; }catch(e){}
   if(from < SCHEMA_VERSION){
@@ -1493,8 +1498,8 @@ async function load(){
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
   if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
   PRIV.on = meta.privado===true;
-  ui.bienvenida = meta.bienvenida===undefined ? !hadData : meta.bienvenida==='pendiente';
-  if(meta.bienvenida===undefined) meta.bienvenida = hadData ? 'vista' : 'pendiente';
+  ui.bienvenida = meta.bienvenida===undefined ? (!hadData && !BASE) : meta.bienvenida==='pendiente';
+  if(meta.bienvenida===undefined) meta.bienvenida = (hadData || BASE) ? 'vista' : 'pendiente';
   if(Array.isArray(meta.movRec)) ui.movRec=meta.movRec.filter(o=>o && typeof o.d==='string' && o.d.trim()).slice(0,MOVREC_MAX);
   if(meta.notif && typeof meta.notif==='object'){ ui.notif.activo=!!meta.notif.activo; ui.notif.ultimo=typeof meta.notif.ultimo==='string'?meta.notif.ultimo:null; }
   await storeSet('meta', JSON.stringify({...meta, schemaVersion:SCHEMA_VERSION, appVersion:VERSION, respaldo:rsp}));
@@ -3709,6 +3714,9 @@ matchMedia('(max-width:720px)').addEventListener?.('change',()=>render());
   try{ await load(); }catch(e){ config=DEFAULT_CONFIG(); current=newMonth(config,nowLabel()); hist=[]; normalize(); }
   if(NUBE.est!=='ok'){ docsSync(); if(LOCAL_DOCS.length && docsAuto()) await saveAll(); }
   render();
+  /* (v4.0.1) Paquete incluido en el archivo personal (window.CM_PAQUETE con id): se aplica solo, una vez por dispositivo, con «Deshacer». */
+  { const PQ=window.CM_PAQUETE; if(PQ && PQ.v===1 && typeof PQ.id==='string'){ let mt={}; try{ mt=JSON.parse(await storeGet('meta')||'{}')||{}; }catch(e){}
+      if(!(Array.isArray(mt.paquetes) && mt.paquetes.includes(PQ.id))){ await aplicarPaquete(PQ); await metaPatch(m=>{ m.paquetes=[...(Array.isArray(m.paquetes)?m.paquetes:[]), PQ.id].slice(-30); }); } } }
   { const pq=leerPaqueteHash(); if(pq){ quitarHash(); sheetPaquete(pq); } else if(/paquete=/.test(location.hash||'')){ quitarHash(); toast('El enlace de actualización está incompleto: abrilo de nuevo desde el mensaje'); } }
   if(store.recuperado==='local-vacio') toast('Recuperamos tus datos desde la copia interna');
   else if(store.recuperado==='idb-mas-nueva') toast('Se usó la copia interna, que era la más reciente');
