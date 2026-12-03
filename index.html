@@ -209,6 +209,12 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .arch-no{color:var(--text)!important;font-weight:700}
 .arch-link{display:flex;align-items:center;gap:6px;margin:8px auto 0;background:none;border:none;color:var(--primary);font-weight:700;font-size:13.5px;padding:6px 8px}
 .arch-link svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.arch-link b{font-weight:800}
+.rec-falta{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
+.rec-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rec-chip{border:1.5px dashed var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:700;min-height:32px}
+.rec-chip:hover{border-color:var(--primary);color:var(--primary)}
+.rec-f .adj-n b{white-space:normal}
+.rec-neto{font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}
 .arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
 .adj-n{flex:1;min-width:0;display:flex;flex-direction:column}
 .adj-n b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -639,8 +645,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.0.2';
+const VERSION = '4.1';
 const CHANGELOG = [
+  {v:'4.1', fecha:'3 dic 2026', items:[
+    'Nuevo «Recibos de sueldo» (abajo de Ingresos y en los 3 puntitos): un recibo por empleador y mes, con su PDF o foto, el neto (si lo querés anotar) y una nota.',
+    'Los recibos quedan ordenados por empleador, año y mes, y la app te muestra qué meses faltan desde el primero que cargaste: tocás el mes y se abre el recibo con todo completo.',
+    'Cada recibo se puede ver dentro de la app y descargar con un nombre ordenado («2025-03 Recibo Garrahan.pdf»), listo para mandarle al contador.'
+  ]},
   {v:'4.0.2', fecha:'2 dic 2026', items:['Tus gastos y los resúmenes de las tarjetas viajan con la app: en cualquier teléfono o compu donde la abras, arranca con tus datos y los montos de los resúmenes se cargan solos.']},
   {v:'4.0.1', fecha:'2 dic 2026', items:['El archivo que te manda Claude ya trae adentro tus gastos y los montos de los resúmenes: aunque lo abras en un navegador sin datos, las tarjetas aparecen con lo que dice cada resumen (no más $ 800.000 de ejemplo).']},
   {v:'4.0', fecha:'2 dic 2026', items:[
@@ -1102,7 +1113,7 @@ function respaldoAviso(){
    schemaVersion 0 = datos de la v1.0 (sin número de esquema).
    Para cambiar la estructura: subir SCHEMA_VERSION y agregar MIGRATIONS[n](d) que
    reciba {config,current,history} del esquema n-1 y devuelva el del esquema n. */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const TARJETAS_4=['Tarjeta de crédito Mastercard Banco Nación','Tarjeta de crédito Visa Banco Nación','Tarjeta de crédito Mastercard Banco Ciudad','Tarjeta de crédito Visa Banco Ciudad'];
 const MIGRATIONS = {
   1(d){
@@ -1125,6 +1136,10 @@ const MIGRATIONS = {
   },
   4(d){ // v2.11: presupuesto por categoría (vacío: no hay topes hasta que el usuario los ponga)
     const c=d.config||{}; c.presupuestos = limpiarPresupuestos(c.presupuestos);
+    return {...d, config:c};
+  },
+  5(d){ // v4.1: recibos de sueldo (lista vacía hasta que el usuario cargue alguno)
+    const c=d.config||{}; c.recibos = limpiarRecibos(c.recibos);
     return {...d, config:c};
   }
 };
@@ -1459,6 +1474,7 @@ function normalize(){
   config.ingresos ||= []; config.gastos ||= [];
   config.gastos.forEach(g=>{ if(/^Gastos mensuales del Garrahan \(/.test(g.nombre||'')) g.nombre='Gastos mensuales del Garrahan'; }); // v3.8: sin la aclaración (pedido de Gonzalo)
   config.presupuestos = limpiarPresupuestos(config.presupuestos);
+  config.recibos = limpiarRecibos(config.recibos);
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; limpiarProveedor(x); });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
@@ -1578,6 +1594,7 @@ const IC = {
   flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   pace:'<path d="M4 18a8 8 0 1116 0M12 18l4-6"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  recibo:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/>',
   repeat:'<path d="M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -1704,6 +1721,7 @@ const adjPut = (id, v) => adjOp('readwrite', os=>os.put(v,id));
 const adjGet = id => adjOp('readonly', os=>os.get(id)).then(r=>r && r.datos ? r : null);
 const adjDel = id => adjOp('readwrite', os=>os.delete(id));
 function adjEnUso(aid){
+  if((config?.recibos||[]).some(r=>adjDe(r).some(a=>a.id===aid))) return true;
   if(Object.values(current?.gastos||{}).some(st=>adjDe(st).some(a=>a.id===aid))) return true;
   return (hist||[]).some(h=>Object.values(h?.detalle?.adjuntos||{}).some(g=>Array.isArray(g?.l) && g.l.some(a=>a.id===aid)));
 }
@@ -1762,6 +1780,137 @@ async function sheetVisor(gid, aid, op){
   f.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>poner(zi+Number(b.dataset.z)));
   img.onclick=()=>poner(zi===Z.length-1?0:zi+1); poner(0);
 }
+/* Recibos de sueldo (v4.1, ítem 37; pedido de Gonzalo 02/12/2026): config.recibos = [{id, emp, mes:'AAAA-MM', neto:número|'', nota, adj:[{id,nombre,tipo,tam,fecha}]}].
+   Viven en config (no dependen del mes abierto ni del cierre). Los archivos van al almacén 'adj' de IndexedDB, como los comprobantes. Esquema 5. */
+function limpiarRecibos(l){
+  if(!Array.isArray(l)) return [];
+  return l.filter(r=>r && typeof r==='object' && typeof r.emp==='string' && r.emp.trim() && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.mes)).map(r=>{
+    const o={id:(typeof r.id==='string' && r.id)?r.id:uid(), emp:r.emp.trim().slice(0,60), mes:r.mes, neto:(r.neto===''||r.neto==null||!isFinite(Number(r.neto)))?'':Number(r.neto), nota:String(r.nota||'').slice(0,200)};
+    if(Array.isArray(r.adj)){ const t={adj:r.adj}; limpiarAdj(t); if(t.adj) o.adj=t.adj; }
+    return o; });
+}
+const recMesTxt = mk => { const [y,m]=String(mk).split('-').map(Number); return m>=1&&m<=12 ? `${MESES[m-1]} ${y}` : String(mk||''); };
+const recMesCorto = mk => { const [y,m]=String(mk).split('-').map(Number); return m>=1&&m<=12 ? `${MESES[m-1].slice(0,3)} ${y}` : String(mk||''); };
+function recEmpleadores(){
+  const s=new Map(); (config.recibos||[]).forEach(r=>{ const k=normTxt(r.emp); if(!s.has(k)) s.set(k, r.emp); });
+  config.ingresos.forEach(x=>{ const k=normTxt(x.nombre); if(x.nombre && !x.sacItem && !s.has(k)) s.set(k, x.nombre); });
+  return [...s.values()].sort((a,b)=>a.localeCompare(b,'es'));
+}
+/* Meses sin recibo de un empleador: desde su primer recibo hasta el mes pasado (el mes en curso todavía no se cobró). */
+function recFaltan(l){
+  const ms=l.map(r=>r.mes).sort(); if(!ms.length) return [];
+  const d=new Date(), tope=`${d.getMonth()===0?d.getFullYear()-1:d.getFullYear()}-${String(d.getMonth()===0?12:d.getMonth()).padStart(2,'0')}`;
+  const hay=new Set(ms), out=[]; let [y,m]=ms[0].split('-').map(Number);
+  for(let i=0;i<600;i++){ const k=`${y}-${String(m).padStart(2,'0')}`; if(k>tope) break; if(!hay.has(k)) out.push(k); m++; if(m>12){ m=1; y++; } }
+  return out;
+}
+const recNombreArchivo = r => 'Recibo '+r.emp;
+function sheetRecibos(foco){
+  const l=config.recibos||[], grupos=new Map();
+  l.forEach(r=>{ const k=normTxt(r.emp); if(!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(r); });
+  const gs=[...grupos.values()].sort((A,B)=>A[0].emp.localeCompare(B[0].emp,'es'));
+  const nArch=l.reduce((s,r)=>s+adjDe(r).length,0);
+  const body = !l.length ? `<div class="arch-vacio"><b>Todavía no cargaste recibos</b><p>Tocá «Agregar recibo», elegí el empleador y el mes, y adjuntá el PDF o una foto. Cuando tengas uno, la app te va a mostrar qué meses faltan.</p></div>`
+    : `<p class="sheet-note">${l.length} recibo${l.length>1?'s':''}${nArch?` · ${nArch} archivo${nArch>1?'s':''}`:''}, por empleador, año y mes. Los archivos quedan en este dispositivo.</p>`+gs.map(g=>{
+      g.sort((A,B)=>B.mes.localeCompare(A.mes)); const falt=recFaltan(g); let anio=null;
+      const filas=g.map(r=>{ const y=r.mes.slice(0,4), n=adjDe(r).length, h=y!==anio?`<li class="arch-anio" aria-hidden="true">${y}</li>`:''; anio=y;
+        return h+`<li class="arch-f rec-f" data-rec="${esc(r.id)}">${svg(n?'doc':'recibo')}<span class="adj-n"><b>${esc(recMesTxt(r.mes))}</b><small>${n?`${n} archivo${n>1?'s':''}`:'Sin archivo'}${r.nota?' · '+esc(r.nota):''}</small></span>${r.neto!==''?`<span class="rec-neto">${money(r.neto)}</span>`:''}<button type="button" class="link" data-rec-abrir="${esc(r.id)}" aria-label="Abrir el recibo de ${esc(r.emp)} de ${esc(recMesTxt(r.mes))}">Abrir</button></li>`; }).join('');
+      const fh = falt.length ? `<div class="rec-falta" role="group" aria-label="Meses sin recibo de ${esc(g[0].emp)}">Falta${falt.length>1?'n':''} ${falt.length} mes${falt.length>1?'es':''}: tocá uno para cargarlo.<div class="rec-chips">${falt.slice(-12).reverse().map(k=>`<button type="button" class="rec-chip" data-rec-nuevo="${esc(k)}" data-emp="${esc(g[0].emp)}" aria-label="Cargar el recibo de ${esc(g[0].emp)} de ${esc(recMesTxt(k))}">${esc(recMesCorto(k))}</button>`).join('')}${falt.length>12?`<span class="rec-falta">y ${falt.length-12} más</span>`:''}</div></div>` : '';
+      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
+    }).join('');
+  openSheet({title:'Recibos de sueldo', body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
+  const f=sheetActual?.form; if(!f) return;
+  f.querySelectorAll('[data-rec-abrir]').forEach(b=>b.onclick=()=>sheetRecibo(b.dataset.recAbrir));
+  f.querySelectorAll('[data-rec-nuevo]').forEach(b=>b.onclick=()=>sheetRecibo(null, {emp:b.dataset.emp, mes:b.dataset.recNuevo}));
+  if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:false}), 60);
+}
+/* Lee una foto o PDF elegido (misma regla que los comprobantes: hasta 15 MB, fotos achicadas). */
+async function leerAdjunto(file){
+  const pdf=esPDF(file.type,file.name), img=/^image\//.test(file.type);
+  if(!pdf && !img) return {error:'Elegí una foto o un PDF.'};
+  if(file.size>ADJ_MAX) return {error:`El archivo pesa ${tamTxt(file.size)}: el máximo es ${tamTxt(ADJ_MAX)}.`};
+  if(!file.size) return {error:'El archivo está vacío.'};
+  let datos, tipo=pdf?'application/pdf':file.type, nombre=String(file.name||'recibo').slice(0,120), extra='';
+  try{
+    const c = img ? await comprimirFoto(file) : null;
+    if(c){ datos=await c.blob.arrayBuffer(); tipo='image/jpeg'; nombre=nombre.replace(/\.[a-z0-9]{2,5}$/i,'')+'.jpg'; extra=` (se achicó de ${tamTxt(file.size)} a ${tamTxt(c.blob.size)})`; }
+    else datos=await file.arrayBuffer();
+  }catch(e){ return {error:'No se pudo leer el archivo. Probá de nuevo.'}; }
+  return {datos, tipo, nombre, extra};
+}
+function sheetRecibo(id, pre){
+  const r = id ? (config.recibos||[]).find(q=>q.id===id) : null; if(id && !r){ sheetRecibos(); return; }
+  const d=new Date(), mesDef=`${d.getMonth()===0?d.getFullYear()-1:d.getFullYear()}-${String(d.getMonth()===0?12:d.getMonth()).padStart(2,'0')}`;
+  const x = r || {emp:pre?.emp||'', mes:pre?.mes||mesDef, neto:'', nota:''};
+  const pend=[]; // recibo nuevo: los archivos esperan al «Guardar» (si se cancela, no queda nada)
+  const actions=[{label:'Volver',cls:'ghost',fn:()=>{ sheetRecibos(); return false; }}];
+  if(r) actions.push({label:'Eliminar',cls:'danger',fn:async()=>{
+    const idx=config.recibos.indexOf(r), cfg=config; if(idx<0) return;
+    config.recibos.splice(idx,1); await saveAll(); render(); adjPurgarLuego(adjDe(r).map(a=>a.id)); sheetRecibos();
+    toast('Recibo eliminado', async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } reinsertar(config.recibos, idx, r); await saveAll(); render(); if(sheetActual) sheetRecibos(); toast('Recibo recuperado'); });
+    return false; }});
+  actions.push({label:r?'Guardar':'Agregar',primary:true,fn:async(form,fd)=>{
+    const emp=String(fd.get('emp')||'').trim(), mes=String(fd.get('mes')||'').trim(), errores={}, avisos={};
+    if(!emp) errores.emp='Escribí el empleador (por ejemplo, Garrahan)';
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) errores.mes='Elegí el mes del recibo (año y mes, por ejemplo 2026-11)';
+    const neto=montoCampo(fd,'neto',errores);
+    if(!errores.mes && mes>mesClaveHoy()) avisos.mes='Es de un mes que todavía no llegó. ¿Está bien?';
+    if(!errores.emp && !errores.mes && (config.recibos||[]).some(q=>q!==r && q.mes===mes && normTxt(q.emp)===normTxt(emp))) avisos.mes=`Ya hay un recibo de ${emp} de ${recMesTxt(mes)}. Si es otro (por ejemplo, un ajuste), guardalo igual.`;
+    if(!validarForm(form, errores, avisos)) return false;
+    const data={emp:emp.slice(0,60), mes, neto, nota:String(fd.get('nota')||'').trim().slice(0,200)};
+    if(r){ Object.assign(r, data); }
+    else {
+      const nuevo={id:uid()+uid(), ...data}, puestos=[];
+      for(const p of pend){ const ok=await adjPut(p.a.id, {nombre:p.a.nombre, tipo:p.a.tipo, datos:p.datos, recibo:nuevo.id, mes, fecha:p.a.fecha});
+        if(!ok){ puestos.forEach(adjDel); adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return false; } puestos.push(p.a.id); }
+      if(pend.length) nuevo.adj=pend.map(p=>p.a);
+      (config.recibos ||= []).push(nuevo);
+    }
+    await saveAll(); render(); sheetRecibos(); toast(r?'Recibo guardado':'Recibo agregado'); return false;
+  }});
+  const opts=recEmpleadores();
+  openSheet({title:r?'Recibo de sueldo':'Nuevo recibo de sueldo', actions, body:`<div class="fields">
+    <div class="field full"><label>Empleador</label><input class="inp" name="emp" value="${esc(x.emp)}" placeholder="Ej: Garrahan" maxlength="60" autocomplete="off" list="rec-emps"><datalist id="rec-emps">${opts.map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div>
+    <div class="field"><label>Mes</label><input class="inp" type="month" name="mes" value="${esc(x.mes)}" placeholder="2026-11"></div>
+    <div class="field"><label>Neto cobrado</label><input class="inp money" name="neto" inputmode="decimal" value="${numStr(x.neto)}" placeholder="Opcional"></div>
+    <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota||'')}" placeholder="Opcional (ej: incluye guardias)" maxlength="200" autocomplete="off"></div>
+    <div class="adj" id="rec-bloque"></div></div>`});
+  const form=sheetActual?.form; if(!form) return;
+  const lista = () => r ? adjDe(r) : pend.map(p=>p.a);
+  const pintar = foco => {
+    const b=form.querySelector('#rec-bloque'), msg=b.querySelector('#adj-msg'), m=msg?{t:msg.textContent, c:msg.className}:null, l=lista();
+    if(!adjDisponible()){ b.innerHTML=`<div class="adj-h"><b>Archivo del recibo</b><span>Este navegador no deja guardar archivos dentro de la app${l.length?` (hay ${l.length} anotado${l.length>1?'s':''} desde otro lado)`:''}. Probá abriéndola en Chrome o instalada.</span></div>`; return; }
+    b.innerHTML=`<div class="adj-h"><b>Archivo del recibo</b><span>PDF o foto. ${r?'Se guarda al instante en este dispositivo.':'Se guarda al tocar «Agregar».'}</span></div>
+      ${l.length?`<ul class="adj-list" aria-label="Archivos del recibo">${l.map(a=>`<li>${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)}</small></span>${r?`<button type="button" class="link" data-rv="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-rb="${esc(a.id)}" aria-label="Descargar ${esc(a.nombre)}">Descargar</button>`:''}<button type="button" class="x" data-rq="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">✕</button></li>`).join('')}</ul>`:''}
+      <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':'Adjuntar el recibo'}</span><input type="file" id="rec-file" class="sr-only" accept="image/*,application/pdf"></label>
+      <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p>`;
+    const nm=b.querySelector('#adj-msg'); if(nm && m){ nm.textContent=m.t; nm.className=m.c; }
+    const inp=b.querySelector('#rec-file');
+    inp.onchange=async()=>{
+      const file=inp.files && inp.files[0]; inp.value=''; if(!file) return;
+      adjMsg(form, /^image\//.test(file.type)?'Preparando la foto…':'Guardando…');
+      const q=await leerAdjunto(file); if(q.error){ adjMsg(form, q.error, true); return; }
+      const a={id:'a'+uid()+uid(), nombre:q.nombre, tipo:q.tipo, tam:q.datos.byteLength, fecha:todayISO()};
+      if(!r){ pend.push({a, datos:q.datos}); adjMsg(form, `Listo: «${a.nombre}» se guarda con el recibo${q.extra}.`); pintar(`[data-rq="${a.id}"]`); return; }
+      const ok=await adjPut(a.id, {nombre:a.nombre, tipo:a.tipo, datos:q.datos, recibo:r.id, mes:r.mes, fecha:a.fecha});
+      if(!ok){ adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return; }
+      (r.adj ||= []).push(a); await saveAll(); render();
+      adjMsg(form, `Listo: «${a.nombre}» quedó guardado${q.extra}.`); pintar(`[data-rv="${a.id}"]`);
+    };
+    b.querySelectorAll('[data-rq]').forEach(bt=>bt.onclick=async()=>{
+      const aid=bt.dataset.rq;
+      if(!r){ const i=pend.findIndex(p=>p.a.id===aid); if(i>=0) pend.splice(i,1); adjMsg(form,''); pintar('#rec-file'); return; }
+      const arr=adjDe(r), idx=arr.findIndex(a=>a.id===aid); if(idx<0) return;
+      const [a]=arr.splice(idx,1); if(!arr.length) delete r.adj; await saveAll(); render(); adjMsg(form,''); pintar('#rec-file'); adjPurgarLuego([a.id]);
+      toast('Archivo quitado', async()=>{ if(!(config.recibos||[]).includes(r)){ toast('Ya no se puede deshacer'); return; } reinsertar(r.adj ||= [], idx, a); await saveAll(); render(); if(sheetActual?.form===form) pintar(); toast('Archivo recuperado'); });
+    });
+    b.querySelectorAll('[data-rv]').forEach(bt=>bt.onclick=()=>{ const a=adjDe(r).find(q=>q.id===bt.dataset.rv); sheetVisor(null, bt.dataset.rv, {nombre:recNombreArchivo(r), mk:r.mes, mesLabel:recMesTxt(r.mes), a, volver:()=>sheetRecibo(r.id)}); });
+    b.querySelectorAll('[data-rb]').forEach(bt=>bt.onclick=async()=>{ const g=await adjGet(bt.dataset.rb); if(!g){ adjMsg(form, 'Ese archivo no está en este dispositivo (se adjuntó en otro, o se borraron los datos del navegador).', true); return; } adjBajar(bt.dataset.rb, recNombreArchivo(r), r.mes); });
+    if(foco) (b.querySelector(foco) || b.querySelector('#rec-file'))?.focus({preventScroll:true});
+  };
+  pintar();
+}
+const mesClaveHoy = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
 /* Archivo de comprobantes (v3.6, ítem 26): junta las referencias del mes (current.gastos[id].adj) y de los meses cerrados
    (hist[].detalle.adjuntos), sin repetir ids, agrupadas por servicio (gasto), año y mes; buscador (ui.archQ) y año (ui.archAnio)
    solo en memoria. Los archivos se buscan en el almacén 'adj' de IndexedDB recién al abrir la hoja (adjClaves). Solo lee: no cambia datos. */
@@ -2272,6 +2421,7 @@ function viewResumen(t){
   return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}${docsCard()}${sacCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div></div>
     ${config.ingresos.filter(x=>!ingFuera(x)).map(ingresoRow).join('')}
     ${(l=>l.length?`<div class="fuera-h" data-key="ing-pos-h"><span>Posibles este mes</span><span>${l.length}</span></div>${l.map(ingresoPosibleRow).join('')}`:'')(config.ingresos.filter(ingFuera))}
+    <button class="arch-link" data-act="recibos" data-key="rec-link">${svg('recibo')}<span>Recibos de sueldo${(config.recibos||[]).length?` <b>${config.recibos.length}</b>`:''}</span></button>
     <div class="card-pie"><button class="mas-btn" data-act="add-ingreso"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar ingreso</button></div>
   </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div></div>${ajusteDicCard()}
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
@@ -3296,6 +3446,7 @@ const MENU = {
   privado(){ alternarPrivado(); },
   informe(){ sheetInforme(); },
   comprobantes(){ sheetComprobantes(); },
+  recibos(){ sheetRecibos(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   analisis(){ sheetAnalisis(); },
@@ -3409,6 +3560,7 @@ function sheetMenu(){
     it('orden','sort','Ordenar gastos fijos',`Orden: ${ORDENES[ui.orden].toLowerCase()}`)+
     it('privado',PRIV.on?'eye':'eyeoff',PRIV.on?'Mostrar montos':'Ocultar montos',PRIV.on?'Ahora están ocultos':'Para usar la app en público')+
     it('comprobantes','clip','Archivo de comprobantes',(n=>n?`${n} guardado${n>1?'s':''}, por servicio, año y mes`:'Fotos y PDF de los pagos, por servicio y mes')(archivoAdj().length))+
+    it('recibos','recibo','Recibos de sueldo',(n=>n?`${n} cargado${n>1?'s':''}, por empleador y mes`:'Un recibo por empleador y mes, con su PDF')((config.recibos||[]).length))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
@@ -3653,6 +3805,7 @@ document.addEventListener('click', async e=>{
     case 'sac-edit': sheetSac(); break;
     case 'sac-elegir': sheetSacElegir(); break;
     case 'comprobantes': sheetComprobantes(); break;
+    case 'recibos': sheetRecibos(); break;
     case 'nube-traer': location.reload(); break;
     case 'aj-si': aplicarAjusteDic(); await saveAll(); render(); toast('Listo: tarjetas y gastos actualizados'); break;
     case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;

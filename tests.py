@@ -10,6 +10,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - novedades / versión
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
+  - (v4.1) recibos de sueldo (`recibos`): esquema 5, alta con archivo, faltantes, repetido, visor, descarga, Deshacer
   - (v3.9) datos de la factura (`factura`): limpieza, hoja, validación, día de vencimiento, Deshacer, Volver, recarga, cierre de mes
   - (v1.4) aviso de respaldo: aparece con datos viejos sin respaldo, «Descargar» lo apaga y anota la fecha,
     «Más tarde» lo pospone 3 días, vuelve a los 7 días, no aparece en instalación nueva
@@ -1665,7 +1666,7 @@ def analisis(b):
     txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
     print('\n== Resumen (v2.11): migración del esquema 3')
     ctx, page, errs = new_page(b, 390, 844, seed=seed(3), fecha=F)
-    check(get(page, 'meta')['schemaVersion'] == 4 and get(page, 'pre-migracion-esquema-3') is not None and get(page, 'config')['presupuestos'] == {}, 'esquema 4, copia pre-migración y presupuestos vacíos')
+    check(get(page, 'meta')['schemaVersion'] >= 4 and get(page, 'pre-migracion-esquema-3') is not None and get(page, 'config')['presupuestos'] == {}, 'esquema 4, copia pre-migración y presupuestos vacíos')
     check(page.evaluate('totals().gastos') == 450000 and len(get(page, 'config')['gastos']) == 2 and len(get(page, 'current')['movimientos']) == 4, 'no se pierde nada')
     check(page.locator('#aviso-pres').count() == 0 and 'Armar presupuesto' in page.evaluate('presCard(totals())'), 'sin topes: invitación a armar el presupuesto')
     check(page.locator('#app [data-key=pres]').count() == 0 and page.locator('#app [data-key=ritmo]').count() == 0 and page.locator('#app [data-act=analisis]').count() == 1, '(v4.0) el Resumen ya no muestra ritmo ni presupuesto: enlace «Análisis del mes»')
@@ -2010,7 +2011,7 @@ def parciales(b):
         ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
         c = get(page, 'current')['gastos']
         check('pagos' not in c['gb'] and c['gc'].get('pagos') == [{'id': 'p9', 'monto': 2000, 'fecha': '2026-11-15'}], f'{label}: pagos inválidos se limpian {c["gb"]} {c["gc"]}')
-        check(get(page, 'meta')['schemaVersion'] == 4, f'{label}: sin cambio de esquema')
+        check(get(page, 'meta')['schemaVersion'] == page.evaluate('SCHEMA_VERSION'), f'{label}: sin cambio de esquema')
         check('Pagado $ 2.000' in txt(page, '.hero'), f'{label}: lo pagado en parte suma en el Resumen ({txt(page, ".hero .bar-cap")!r})')
         page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
         check('Parcial · falta $ 3.000' in txt(page, '#app [data-key=g-gc]') and 'Parcial' not in txt(page, '#app [data-key=g-ga]'), f'{label}: etiqueta en la fila ({txt(page, "#app [data-key=g-gc]")!r})')
@@ -2118,7 +2119,7 @@ def comprobantes(b):
         ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
         c = get(page, 'current')['gastos']
         check('adj' not in c['ga'] and c['gc'].get('adj') == [{'id': 'zz', 'nombre': 'viejo.pdf', 'tipo': 'application/pdf', 'tam': 2048, 'fecha': '2026-11-15'}], f'{label}: referencias inválidas se limpian {c["ga"]} {c["gc"]}')
-        check(get(page, 'meta')['schemaVersion'] == 4, f'{label}: sin cambio de esquema')
+        check(get(page, 'meta')['schemaVersion'] == page.evaluate('SCHEMA_VERSION'), f'{label}: sin cambio de esquema')
         page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
         check(txt(page, '#app [data-key=g-gc] .row-meta').find('Comprobantes: 1') >= 0 or page.locator('#app [data-key=g-gc] .tag[title="Con comprobante"]').count() == 1, f'{label}: clip en la fila con comprobante')
         page.click('#app .row-main[data-act=edit-gasto][data-id=gb]'); page.wait_for_selector('.sheet')
@@ -2455,7 +2456,7 @@ def factura(b):
         c = get(page, 'current')['gastos']; a = cg(page, 'ga')
         check('fact' not in c['ga'] and 'fact' not in c['gb'], f'{label}: datos de factura inválidos se limpian {c["ga"]} {c["gb"]}')
         check('unidad' not in a and 'cliente' not in a and a['vence'] == 10, f'{label}: unidad y cliente inválidos se limpian {a}')
-        check(get(page, 'meta')['schemaVersion'] == 4 and get(page, 'current')['gastos']['ga']['real'] == 41000, f'{label}: sin cambio de esquema ni pérdida')
+        check(get(page, 'meta')['schemaVersion'] == page.evaluate('SCHEMA_VERSION') and get(page, 'current')['gastos']['ga']['real'] == 41000, f'{label}: sin cambio de esquema ni pérdida')
         page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
         page.click('#app .row-main[data-act=edit-gasto][data-id=gc]'); page.wait_for_selector('.sheet [name=nombre]')
         check(page.locator('.sheet #fact-bloque').count() == 0, f'{label}: sin bloque en un gasto que no toca este mes')
@@ -2647,6 +2648,94 @@ def simple40(b):
     m = json.loads(pathlib.Path(HTML).with_name('manifest.json').read_text())
     check(m['theme_color'].lower() == '#151f3a', 'manifest azul marino')
 
+def recibos(b):
+    """(v4.1, ítem 37) Recibos de sueldo: esquema 5 con migración, hoja por empleador y mes, archivo, meses que faltan, aviso de repetido, visor, descarga, Deshacer."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}],
+                       'gastos': [{'id': 'ga', 'nombre': 'Luz de prueba', 'estimado': 30000, 'categoria': 'servicios', 'vence': 20, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 4, 'appVersion': '4.0.2', 'vistoNovedades': ['4.0.2'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-03T10:00:00'
+    PDF = {'name': 'recibo-inventado.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% recibo inventado para pruebas\n' * 40}
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'recibos {w} {theme}'
+        print(f'\n== Recibos de sueldo (v4.1) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        cfg = get(page, 'config')
+        check(get(page, 'meta')['schemaVersion'] == 5 and cfg.get('recibos') == [] and get(page, 'pre-migracion-esquema-4') is not None, f'{label}: esquema 5, recibos vacíos y copia pre-migración')
+        check(cfg['gastos'][0]['nombre'] == 'Luz de prueba' and cfg['ingresos'][0]['estimado'] == 500000, f'{label}: no se pierde nada al migrar')
+        check(page.locator('#ingresos-card [data-act=recibos]').count() == 1, f'{label}: enlace abajo de Ingresos')
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet .arch-vacio')
+        check('Todavía no cargaste recibos' in txt(page, '.sheet'), f'{label}: estado vacío con indicación')
+        page.click('.sheet .actions button:has-text("Agregar recibo")'); page.wait_for_selector('.sheet input[name=emp]')
+        check(txt(page, '#sheet-title') == 'Nuevo recibo de sueldo' and page.input_value('.sheet input[name=mes]') == '2026-11', f'{label}: recibo nuevo con el mes pasado')
+        page.fill('.sheet input[name=mes]', '')
+        page.click('.sheet .actions button:has-text("Agregar")'); page.wait_for_timeout(150)
+        check(page.locator('.sheet .f-msg:not(.warn)').count() == 2 and get(page, 'config')['recibos'] == [], f'{label}: empleador y mes obligatorios, sin guardar')
+        page.fill('.sheet input[name=emp]', 'Empleo de prueba'); page.fill('.sheet input[name=mes]', '2026-08'); page.fill('.sheet input[name=neto]', '850.000')
+        page.set_input_files('.sheet #rec-file', PDF); page.wait_for_selector('.sheet [data-rq]')
+        check('se guarda con el recibo' in txt(page, '.sheet #adj-msg') and page.evaluate("archivoAdj().length") == 0, f'{label}: archivo pendiente hasta «Agregar»')
+        page.click('.sheet .actions button:has-text("Agregar")'); page.wait_for_selector('.sheet .rec-f')
+        rs = get(page, 'config')['recibos']
+        check(len(rs) == 1 and rs[0]['emp'] == 'Empleo de prueba' and rs[0]['mes'] == '2026-08' and rs[0]['neto'] == 850000 and len(rs[0].get('adj', [])) == 1, f'{label}: recibo guardado {rs}')
+        aid = rs[0]['adj'][0]['id']
+        check(page.evaluate(f"adjGet('{aid}').then(r => !!r && r.recibo === '{rs[0]['id']}')"), f'{label}: el PDF queda en IndexedDB')
+        chips = page.locator('.sheet .rec-chip').all_inner_texts()
+        check(chips == ['Nov 2026', 'Oct 2026', 'Sept 2026'] or chips == ['Nov 2026', 'Oct 2026', 'Sep 2026'], f'{label}: meses que faltan {chips}')
+        check('Agosto 2026' in txt(page, '.sheet .rec-f') and '$ 850.000' in txt(page, '.sheet .rec-f'), f'{label}: fila con mes y neto')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'recibos-lista-{w}-{theme}.png'))
+        # un mes que falta: se abre con todo completo
+        page.click('.sheet .rec-chip >> nth=0'); page.wait_for_selector('.sheet input[name=emp]')
+        check(page.input_value('.sheet input[name=emp]') == 'Empleo de prueba' and page.input_value('.sheet input[name=mes]') == '2026-11', f'{label}: el mes que falta viene completo')
+        page.click('.sheet .actions button:has-text("Agregar")'); page.wait_for_selector('.sheet .rec-f >> nth=1')
+        check(page.locator('.sheet .rec-chip').count() == 2 and len(get(page, 'config')['recibos']) == 2, f'{label}: quedan 2 meses por cargar')
+        # repetido: aviso con «Agregar igual»; «Volver» no guarda
+        page.click('.sheet .actions button:has-text("Agregar recibo")'); page.wait_for_selector('.sheet input[name=emp]')
+        page.fill('.sheet input[name=emp]', 'empleo de prueba'); page.fill('.sheet input[name=mes]', '2026-08')
+        page.click('.sheet .actions button:has-text("Agregar")'); page.wait_for_timeout(150)
+        check('Ya hay un recibo' in txt(page, '.sheet .f-msg.warn') and 'igual' in txt(page, '.sheet .actions button[type=submit]'), f'{label}: avisa recibo repetido')
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet .rec-f')
+        check(len(get(page, 'config')['recibos']) == 2, f'{label}: «Volver» no guarda')
+        # abrir, ver y descargar
+        page.click(f'.sheet [data-rec-abrir="{rs[0]["id"]}"]'); page.wait_for_selector('.sheet [data-rv]')
+        page.screenshot(path=str(SHOTS / f'recibos-hoja-{w}-{theme}.png'))
+        page.click('.sheet [data-rv]'); page.wait_for_selector('.sheet .vis-pdf')
+        check(txt(page, '#sheet-title') == 'Comprobante de Recibo Empleo de prueba' and 'Agosto 2026' in txt(page, '.sheet .vis-meta'), f'{label}: visor del recibo')
+        with page.expect_download() as dl:
+            page.click('.sheet .actions button:has-text("Descargar")')
+        check(dl.value.suggested_filename == '2026-08 Recibo Empleo de prueba.pdf', f'{label}: descarga ordenada ({dl.value.suggested_filename})')
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet [data-rv]')
+        # editar el neto
+        page.fill('.sheet input[name=neto]', '900000'); page.click('.sheet .actions button:has-text("Guardar")'); page.wait_for_selector('.sheet .rec-f')
+        check(get(page, 'config')['recibos'][0]['neto'] == 900000, f'{label}: se edita el neto')
+        # eliminar y deshacer
+        page.click(f'.sheet [data-rec-abrir="{rs[0]["id"]}"]'); page.wait_for_selector('.sheet [data-rv]')
+        page.click('.sheet .actions button:has-text("Eliminar")'); page.wait_for_selector('#toast-undo')
+        check(len(get(page, 'config')['recibos']) == 1, f'{label}: recibo eliminado')
+        page.click('#toast-undo'); page.wait_for_timeout(250)
+        rs2 = get(page, 'config')['recibos']
+        check(len(rs2) == 2 and rs2[0]['id'] == rs[0]['id'] and rs2[0]['adj'][0]['id'] == aid, f'{label}: Deshacer lo devuelve en su lugar con su archivo')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        check('2' in txt(page, '#ingresos-card [data-act=recibos]'), f'{label}: el enlace muestra la cantidad')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=recibos]')
+        check('2 cargados' in txt(page, '.sheet [data-run=recibos]'), f'{label}: opción en el menú')
+        page.keyboard.press('Escape')
+        page.reload(); page.wait_for_selector('.hero')
+        check(len(get(page, 'config')['recibos']) == 2 and page.evaluate(f"adjGet('{aid}').then(r => !!r)"), f'{label}: todo sigue después de recargar (el archivo no se purgó)')
+        no_hscroll(page, w, label + ' resumen')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    # respaldo del esquema 4 restaurado migra con recibos vacíos; recibos inválidos se limpian
+    print('\n== Recibos de sueldo (v4.1): limpieza y respaldo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("limpiarRecibos([{emp:'A', mes:'2026-13'}, {emp:'', mes:'2026-01'}, {emp:' B ', mes:'2026-02', neto:'x', adj:[{nombre:'sin id'}]}, null])")
+    check(len(r) == 1 and r[0]['emp'] == 'B' and r[0]['neto'] == '' and 'adj' not in r[0], f'limpia recibos inválidos {r}')
+    d = page.evaluate("migrateData({config:{ingresos:[],gastos:[]}, current:{}, history:[]}, 4)")
+    check(d['config']['recibos'] == [], 'migración 4 → 5 agrega la lista vacía')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2666,7 +2755,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
