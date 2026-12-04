@@ -214,6 +214,23 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .rec-chip{border:1.5px dashed var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:700;min-height:32px}
 .rec-chip:hover{border-color:var(--primary);color:var(--primary)}
 .rec-f .adj-n b{white-space:normal}
+.rec-imp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px}
+.rec-imp-bar small{color:var(--muted);font-size:12px;flex:1 1 180px}
+.imp-todos{display:flex;gap:8px;align-items:flex-end;margin:0 0 10px}
+.imp-todos .field{flex:1;min-width:0}
+.imp-todos .btn{flex:none;min-height:44px}
+.imp-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.imp-f{border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface)}
+.imp-f.off{background:var(--surface-2)}
+.imp-chk{display:flex;gap:10px;align-items:flex-start;cursor:pointer;min-width:0}
+.imp-chk input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--primary);flex:none}
+.imp-chk span{display:flex;flex-direction:column;min-width:0}
+.imp-chk b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-chk small{font-size:12px;color:var(--muted)}
+.imp-chk small.warn{color:var(--warn);font-weight:700}
+.sheet .imp-f .fields{margin-top:8px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.sheet .imp-f.off .fields{display:none}
+.imp-res{margin:10px 0 0;font-size:13px;font-weight:700}
 .rec-neto{font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}
 .arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
 .adj-n{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -645,8 +662,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.1';
+const VERSION = '4.2';
 const CHANGELOG = [
+  {v:'4.2', fecha:'4 dic 2026', items:[
+    'En «Recibos de sueldo», nuevo «Importar varios»: elegís de una vez todos los PDF (por ejemplo, los de tu carpeta del Drive) y la app lee el empleador y el mes del nombre de cada archivo («GarrahanJunio2025», «OBSBA-OCT-2025»…).',
+    'Antes de guardar ves la lista: podés corregir el empleador o el mes de cada uno, completar de una vez los que no lo dicen y destildar los que no quieras. Los repetidos y los que ya estaban cargados vienen destildados.',
+    'Si ya tenías el recibo de ese mes sin archivo, el PDF se suma a ese recibo. Y si te arrepentís, «Deshacer» saca todo lo importado.'
+  ]},
   {v:'4.1', fecha:'3 dic 2026', items:[
     'Nuevo «Recibos de sueldo» (abajo de Ingresos y en los 3 puntitos): un recibo por empleador y mes, con su PDF o foto, el neto (si lo querés anotar) y una nota.',
     'Los recibos quedan ordenados por empleador, año y mes, y la app te muestra qué meses faltan desde el primero que cargaste: tocás el mes y se abre el recibo con todo completo.',
@@ -1818,11 +1840,134 @@ function sheetRecibos(foco){
       const fh = falt.length ? `<div class="rec-falta" role="group" aria-label="Meses sin recibo de ${esc(g[0].emp)}">Falta${falt.length>1?'n':''} ${falt.length} mes${falt.length>1?'es':''}: tocá uno para cargarlo.<div class="rec-chips">${falt.slice(-12).reverse().map(k=>`<button type="button" class="rec-chip" data-rec-nuevo="${esc(k)}" data-emp="${esc(g[0].emp)}" aria-label="Cargar el recibo de ${esc(g[0].emp)} de ${esc(recMesTxt(k))}">${esc(recMesCorto(k))}</button>`).join('')}${falt.length>12?`<span class="rec-falta">y ${falt.length-12} más</span>`:''}</div></div>` : '';
       return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
     }).join('');
-  openSheet({title:'Recibos de sueldo', body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
+  const imp = adjDisponible() ? `<div class="rec-imp-bar"><label class="adj-add">${svg('clip')}<span>Importar varios</span><input type="file" id="rec-multi" class="sr-only" multiple accept="image/*,application/pdf"></label><small>Elegí varios PDF juntos: la app lee el empleador y el mes del nombre de cada archivo.</small></div>` : '';
+  openSheet({title:'Recibos de sueldo', body:imp+body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
   const f=sheetActual?.form; if(!f) return;
+  const multi=f.querySelector('#rec-multi'); if(multi) multi.onchange=()=>{ const fs=[...(multi.files||[])]; multi.value=''; if(fs.length) sheetImportarRecibos(fs); };
   f.querySelectorAll('[data-rec-abrir]').forEach(b=>b.onclick=()=>sheetRecibo(b.dataset.recAbrir));
   f.querySelectorAll('[data-rec-nuevo]').forEach(b=>b.onclick=()=>sheetRecibo(null, {emp:b.dataset.emp, mes:b.dataset.recNuevo}));
   if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:false}), 60);
+}
+/* Importar varios recibos (v4.2; pendiente de los ~50 recibos del Drive de Gonzalo). recLeerNombre(nombre, emps) → {emp, mes}
+   ('' lo que no se entiende). Formatos de sus archivos: «GarrahanJunio2025.pdf» (mes largo pegado), «OBSBA-OCT-2025-82360846.pdf»
+   (mes abreviado), «<número>-SEP-2025-….pdf» (sin empleador: queda vacío) y «0001_20251001_20251031_001_864820.pdf» (período:
+   el mes es el del inicio; sin empleador). También «2025-03» / «202503» / «03-2025». Si el nombre contiene un empleador ya
+   conocido (recEmpleadores), se usa ese con su escritura. Sin cambio de esquema: cada grupo empleador+mes es un recibo. */
+const REC_MES_LARGO = /(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)[\s_.-]*(?:de[\s_.-]*)?(20\d{2})(?!\d\d)/; // admite un dígito pegado de copia: «GarrahanDiciembre20252»
+const REC_MES_CORTO = /(^|[^a-z])(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[\s_.-]+(20\d{2})(?!\d)/;
+const REC_ABR = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
+function recLeerNombre(nombre, emps=[]){
+  const base=String(nombre||'').normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i,'').trim(), n=normTxt(base);
+  const mk=(y,m)=> (y>=2000 && y<=2099 && m>=1 && m<=12) ? `${y}-${String(m).padStart(2,'0')}` : '';
+  const largos=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  let mes='', antes='', mm;
+  if((mm=n.match(/^(\d{2,5})_(20\d{2})(\d{2})\d{2}_(20\d{2})(\d{2})\d{2}/))) mes=mk(+mm[2], +mm[3]);
+  else if((mm=REC_MES_LARGO.exec(n))){ mes=mk(+mm[2], mm[1]==='setiembre'?9:largos.indexOf(mm[1])+1); antes=base.slice(0, mm.index); }
+  else if((mm=REC_MES_CORTO.exec(n))){ mes=mk(+mm[3], REC_ABR[mm[2]]); antes=base.slice(0, mm.index+mm[1].length); }
+  else if((mm=n.match(/(?:^|\D)(20\d{2})[-_. ]?(0[1-9]|1[0-2])(?!\d)/))) mes=mk(+mm[1], +mm[2]);
+  else if((mm=n.match(/(?:^|\D)(0[1-9]|1[0-2])[-_.](20\d{2})(?!\d)/))) mes=mk(+mm[2], +mm[1]);
+  let emp=antes.replace(/^[\s_.\-]+|[\s_.\-(]+$/g,'').replace(/[_]+/g,' ').trim();
+  if(!/[a-záéíóúñ]/i.test(emp)) emp='';
+  else if(emp===emp.toLowerCase()) emp = emp.length<=6 ? emp.toUpperCase() : emp[0].toUpperCase()+emp.slice(1);
+  else if(!/\s/.test(emp)) emp=emp.replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2'); // «HospitalPrueba» → «Hospital Prueba»
+  const sin=t=>normTxt(t).replace(/[^a-z0-9]/g,''), ns=sin(base), ne=sin(emp);
+  const conocido = emps.find(e=>ne && sin(e)===ne) || emps.find(e=>sin(e).length>=3 && ns.includes(sin(e)));
+  if(conocido) emp=conocido;
+  return {emp:emp.slice(0,60), mes};
+}
+/* Estado de cada fila: error (tipo o tamaño), 'ya' (ese empleador y mes ya tiene un archivo del mismo tamaño), 'rep' (repetido
+   en la misma tanda: mismo empleador, mes y tamaño), 'suma' (se agrega al recibo que ya existe) o 'nuevo'. */
+function recImpEstados(filas){
+  const vistos=new Set();
+  return filas.map(f=>{
+    if(f.error) return {k:'error', t:f.error};
+    if(!f.emp || !/^\d{4}-(0[1-9]|1[0-2])$/.test(f.mes)) return {k:'falta', t:!f.emp?'Falta el empleador':'Falta el mes'};
+    const r=(config.recibos||[]).find(q=>q.mes===f.mes && normTxt(q.emp)===normTxt(f.emp));
+    if(r && adjDe(r).some(a=>a.tam===f.tam)) return {k:'ya', t:`Ya está cargado en ${recMesTxt(f.mes)}`};
+    const clave=normTxt(f.emp)+'|'+f.mes+'|'+f.tam;
+    if(vistos.has(clave)) return {k:'rep', t:'Repetido en esta tanda'};
+    if(f.inc) vistos.add(clave);
+    return r ? {k:'suma', t:`Se suma al recibo de ${recMesTxt(f.mes)} que ya tenés`} : {k:'nuevo', t:`${f.emp} · ${recMesTxt(f.mes)}`};
+  });
+}
+function sheetImportarRecibos(files){
+  const emps=recEmpleadores();
+  const filas=files.slice(0,200).map((file,i)=>{
+    const pdf=esPDF(file.type,file.name), img=/^image\//.test(file.type);
+    const error = !pdf && !img ? 'No es PDF ni foto: no se importa' : file.size>ADJ_MAX ? `Pesa ${tamTxt(file.size)} (máximo ${tamTxt(ADJ_MAX)})` : !file.size ? 'Está vacío' : '';
+    return {i, file, nombre:String(file.name||'recibo'), tam:file.size, error, ...recLeerNombre(file.name, emps), inc:!error};
+  });
+  recImpEstados(filas).forEach((e,j)=>{ if(e.k==='ya' || e.k==='rep') filas[j].inc=false; });
+  const sinEmp=filas.filter(f=>!f.error && !f.emp).length;
+  const body=`<p class="sheet-note">${filas.length} archivo${filas.length>1?'s':''}. Revisá el empleador y el mes que la app leyó del nombre; los destildados no se importan.${files.length>200?' Se muestran los primeros 200.':''}</p>
+    ${sinEmp?`<div class="imp-todos"><div class="field"><label>${sinEmp>1?`Empleador para los ${sinEmp} que no lo dicen`:'Empleador para el que no lo dice'}</label><input class="inp" id="imp-emp-todos" placeholder="Ej: Garrahan" maxlength="60" autocomplete="off" list="imp-emps"></div><button type="button" class="btn ghost" data-imp-todos>Completar</button></div>`:''}
+    <datalist id="imp-emps">${emps.map(o=>`<option value="${esc(o)}">`).join('')}</datalist>
+    <ul class="imp-lista" aria-label="Archivos para importar">${filas.map(f=>`<li class="imp-f${f.inc?'':' off'}" data-imp="${f.i}">
+      <label class="imp-chk"><input type="checkbox" name="inc_${f.i}"${f.inc?' checked':''}${f.error?' disabled':''}><span><b title="${esc(f.nombre)}">${esc(f.nombre)}</b><small data-imp-est="${f.i}"></small></span></label>
+      ${f.error?'':`<div class="fields"><div class="field"><label>Empleador</label><input class="inp" name="emp_${f.i}" value="${esc(f.emp)}" placeholder="Empleador" maxlength="60" autocomplete="off" list="imp-emps"></div>
+      <div class="field"><label>Mes</label><input class="inp" type="month" name="mes_${f.i}" value="${esc(f.mes)}" placeholder="2026-11"></div></div>`}</li>`).join('')}</ul>
+    <p class="imp-res" id="imp-res" role="status" aria-live="polite"></p>`;
+  const leer=form=>filas.forEach(f=>{ if(f.error) return; f.inc=!!form.querySelector(`[name="inc_${f.i}"]`)?.checked;
+    f.emp=String(form.querySelector(`[name="emp_${f.i}"]`)?.value||'').trim(); f.mes=String(form.querySelector(`[name="mes_${f.i}"]`)?.value||'').trim(); });
+  const pintar=form=>{
+    leer(form); const est=recImpEstados(filas);
+    filas.forEach((f,j)=>{ const el=form.querySelector(`[data-imp-est="${f.i}"]`); if(!el) return;
+      el.textContent=`${tamTxt(f.tam)} · ${est[j].t}`; el.className=['error','falta','ya','rep'].includes(est[j].k)?'warn':'';
+      form.querySelector(`[data-imp="${f.i}"]`)?.classList.toggle('off', !f.inc); });
+    const sel=filas.filter(f=>f.inc && !f.error), grupos=new Set(sel.filter(f=>f.emp && f.mes).map(f=>normTxt(f.emp)+'|'+f.mes));
+    const b=botonPrincipal(form); if(b && !importando) b.textContent = sel.length ? `Importar ${sel.length}` : 'Importar';
+    const res=form.querySelector('#imp-res'); if(res && !importando) res.textContent = sel.length ? `Se van a importar ${sel.length} archivo${sel.length>1?'s':''} en ${grupos.size} recibo${grupos.size!==1?'s':''}${(fe=>fe?`; a ${fe} le${fe>1?'s':''} falta el empleador o el mes`:'')(sel.filter(f=>!f.emp||!f.mes).length)}.` : 'No hay archivos tildados.';
+  };
+  let importando=false;
+  openSheet({title:'Importar recibos', body, actions:[
+    {label:'Volver', cls:'ghost', fn:()=>{ if(importando) return false; sheetRecibos(); return false; }},
+    {label:'Importar', primary:true, fn:async form=>{
+      if(importando) return false; leer(form);
+      const sel=filas.filter(f=>f.inc && !f.error), errores={};
+      if(!sel.length){ form.querySelector('#imp-res').textContent='Tildá al menos un archivo para importar.'; return false; }
+      sel.forEach(f=>{ if(!f.emp) errores['emp_'+f.i]='Escribí el empleador'; if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(f.mes)) errores['mes_'+f.i]='Elegí el mes'; });
+      if(!validarForm(form, errores, {})) return false;
+      importando=true; const res=form.querySelector('#imp-res'), b=botonPrincipal(form); if(b) b.disabled=true;
+      const listos=[], destino=new Map(); // {f, a, k}; destino: empleador|mes → recibo existente o id del nuevo
+      sel.forEach(f=>{ const k=normTxt(f.emp)+'|'+f.mes; if(destino.has(k)) return;
+        const r=(config.recibos||[]).find(q=>q.mes===f.mes && normTxt(q.emp)===normTxt(f.emp)); destino.set(k, r ? {r} : {id:uid()+uid()}); });
+      for(const f of sel){
+        const k=normTxt(f.emp)+'|'+f.mes, dst=destino.get(k);
+        res.textContent=`Guardando ${listos.length+1} de ${sel.length}…`;
+        const q=await leerAdjunto(f.file);
+        const a=q.error?null:{id:'a'+uid()+uid(), nombre:q.nombre, tipo:q.tipo, tam:q.datos.byteLength, fecha:todayISO()};
+        const ok=a && await adjPut(a.id, {nombre:a.nombre, tipo:a.tipo, datos:q.datos, recibo:dst.r?dst.r.id:dst.id, mes:f.mes, fecha:a.fecha});
+        if(!ok){ listos.forEach(x=>adjDel(x.a.id)); importando=false; if(b) b.disabled=false;
+          res.textContent=q.error?`«${f.nombre}»: ${q.error} No se importó nada.`:`No se pudo guardar «${f.nombre}» (puede faltar espacio en el dispositivo). No se importó nada.`; return false; }
+        listos.push({f, a, k});
+      }
+      const cfg=config, creados=[], sumados=[]; // sumados: {r, a}
+      config.recibos ||= [];
+      for(const {f, a, k} of listos){
+        const dst=destino.get(k);
+        if(!dst.r){ dst.r={id:dst.id, emp:f.emp.slice(0,60), mes:f.mes, neto:'', nota:''}; config.recibos.push(dst.r); creados.push(dst.r); }
+        else if(!creados.includes(dst.r)) sumados.push({r:dst.r, a});
+        (dst.r.adj ||= []).push(a);
+      }
+      await saveAll(); render(); importando=false; sheetRecibos();
+      const n=listos.length;
+      toast(`${n} archivo${n>1?'s':''} importado${n>1?'s':''}${creados.length?` · ${creados.length} recibo${creados.length>1?'s':''} nuevo${creados.length>1?'s':''}`:''}`, async()=>{
+        if(config!==cfg){ toast('Ya no se puede deshacer'); return; }
+        config.recibos=config.recibos.filter(r=>!creados.includes(r));
+        sumados.forEach(({r, a})=>{ r.adj=adjDe(r).filter(x=>x.id!==a.id); if(!r.adj.length) delete r.adj; });
+        await saveAll(); render(); adjPurgarLuego(listos.map(x=>x.a.id)); if(sheetActual) sheetRecibos(); toast('Importación deshecha');
+      });
+      return false;
+    }}]});
+  const form=sheetActual?.form; if(!form) return;
+  form.addEventListener('input', ()=>pintar(form)); form.addEventListener('change', ()=>pintar(form));
+  form.querySelector('[data-imp-todos]')?.addEventListener('click', ()=>{
+    const v=String(form.querySelector('#imp-emp-todos')?.value||'').trim(), inp=form.querySelector('#imp-emp-todos');
+    if(!v){ inp?.focus(); return; }
+    filas.forEach(f=>{ const e=form.querySelector(`[name="emp_${f.i}"]`); if(e && !e.value.trim()){ e.value=v; limpiarMsgs(form, e.name); } });
+    pintar(form);
+  });
+  pintar(form);
 }
 /* Lee una foto o PDF elegido (misma regla que los comprobantes: hasta 15 MB, fotos achicadas). */
 async function leerAdjunto(file){

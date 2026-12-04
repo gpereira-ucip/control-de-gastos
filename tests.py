@@ -11,6 +11,9 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
   - (v4.1) recibos de sueldo (`recibos`): esquema 5, alta con archivo, faltantes, repetido, visor, descarga, Deshacer
+  - (v4.2) importar varios recibos (`importar`): lectura de empleador y mes de los nombres (formatos del Drive), lista
+    con repetidos y ya cargados destildados, archivo que no es PDF, «Completar» los vacíos, errores por fila, se suma
+    al recibo sin archivo, IndexedDB, Deshacer todo, recarga; 390 claro y 1280 oscuro
   - (v3.9) datos de la factura (`factura`): limpieza, hoja, validación, día de vencimiento, Deshacer, Volver, recarga, cierre de mes
   - (v1.4) aviso de respaldo: aparece con datos viejos sin respaldo, «Descargar» lo apaga y anota la fecha,
     «Más tarde» lo pospone 3 días, vuelve a los 7 días, no aparece en instalación nueva
@@ -2736,6 +2739,86 @@ def recibos(b):
     check(d['config']['recibos'] == [], 'migración 4 → 5 agrega la lista vacía')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def importar(b):
+    """(v4.2) Importar varios recibos: lee empleador y mes del nombre, vista previa editable, repetidos, se suma a lo que había, Deshacer."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}], 'gastos': [], 'presupuestos': {},
+                       'recibos': [{'id': 'r0', 'emp': 'Hospital Prueba', 'mes': '2025-02', 'neto': '', 'nota': 'cargado a mano'}]},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.1', 'vistoNovedades': ['4.1'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-04T10:00:00'
+    pdf = lambda n, k=1: {'name': n, 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% recibo inventado\n' * (20 + k)}
+    archivos = [pdf('HospitalPruebaJunio2025.pdf', 1), pdf('HospitalPruebaJunio2025 2.pdf', 1), pdf('OBRA-OCT-2025-123.pdf', 2),
+                pdf('20111111112-SEP-2025-999.pdf', 3), pdf('0001_20251001_20251031_001_1.pdf', 4), pdf('HospitalPruebaFebrero2025.pdf', 5),
+                {'name': 'notas.txt', 'mimeType': 'text/plain', 'buffer': b'hola'}]
+    print('\n== Importar recibos (v4.2): lectura de nombres')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    casos = {'GarrahanJunio2025.pdf': ['Garrahan', '2025-06'], 'GarrahanOctubre2025 (2).pdf': ['Garrahan', '2025-10'], 'GarrahanDiciembre20252.pdf': ['Garrahan', '2025-12'],
+             'OBSBA-OCT-2025-82360846 (1).pdf': ['OBSBA', '2025-10'], 'obsba-FEB-2025-79642711.pdf': ['OBSBA', '2025-02'],
+             '20332047311-SEP-2025-82281264.pdf': ['', '2025-09'], '0003_20251201_20251231_002_8648.pdf': ['', '2025-12'],
+             'Recibo 2025-03.pdf': ['', '2025-03'], 'sueldo 04-2026.pdf': ['', '2026-04'], 'escaneo.pdf': ['', ''], 'HospitalCentralMayo2025.pdf': ['Hospital Central', '2025-05'],
+             'Hospital Prueba setiembre de 2025.pdf': ['Hospital Prueba', '2025-09'], 'hospitalprueba-MAR-2026.pdf': ['Hospital Prueba', '2026-03']}
+    for n, esp in casos.items():
+        r = page.evaluate("([n, e]) => recLeerNombre(n, e)", [n, ['Hospital Prueba', 'Garrahan']])
+        if n.startswith('Garrahan') or n.startswith('OBSBA') or n.startswith('obsba') or n[0].isdigit() or n.startswith('Recibo') or n.startswith('sueldo') or n.startswith('escaneo') or n.startswith('HospitalCentral'):
+            r = page.evaluate("n => recLeerNombre(n, [])", n)
+        check([r['emp'], r['mes']] == esp, f'lee «{n}» → {r}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'importar {w} {theme}'
+        print(f'\n== Importar recibos (v4.2) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet #rec-multi', state='attached')
+        check('Importar varios' in txt(page, '.sheet .rec-imp-bar'), f'{label}: botón «Importar varios»')
+        page.set_input_files('.sheet #rec-multi', archivos); page.wait_for_selector('.sheet .imp-lista')
+        check(txt(page, '#sheet-title') == 'Importar recibos' and page.locator('.sheet .imp-f').count() == 7, f'{label}: lista con los 7 archivos')
+        val = lambda i, k: page.input_value(f'.sheet [name={k}_{i}]')
+        chk = lambda i: page.is_checked(f'.sheet [name=inc_{i}]')
+        check(val(0, 'emp') == 'Hospital Prueba' and val(0, 'mes') == '2025-06' and chk(0), f'{label}: empleador conocido y mes leídos')
+        check(not chk(1) and 'Repetido' in txt(page, '.sheet [data-imp-est="1"]'), f'{label}: el repetido viene destildado')
+        check(val(2, 'emp') == 'OBRA' and val(2, 'mes') == '2025-10', f'{label}: mes abreviado')
+        check(val(3, 'emp') == '' and val(3, 'mes') == '2025-09' and val(4, 'emp') == '' and val(4, 'mes') == '2025-10', f'{label}: sin empleador queda vacío, con el mes')
+        check('Se suma al recibo' in txt(page, '.sheet [data-imp-est="5"]'), f'{label}: avisa que se suma al recibo sin archivo')
+        check(page.is_disabled('.sheet [name=inc_6]') and 'No es PDF' in txt(page, '.sheet [data-imp-est="6"]'), f'{label}: el .txt no se importa')
+        check('Importar 5' in txt(page, '.sheet .actions button[type=submit]') and 'en 3 recibos; a 2 les falta el empleador' in txt(page, '#imp-res'), f'{label}: resumen «{txt(page, "#imp-res")}»')
+        page.click('.sheet .actions button[type=submit]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet .f-msg:not(.warn)').count() == 2 and len(get(page, 'config')['recibos']) == 1, f'{label}: pide los empleadores que faltan sin guardar nada')
+        page.fill('#imp-emp-todos', 'Consultora de prueba'); page.click('.sheet [data-imp-todos]')
+        check(val(3, 'emp') == 'Consultora de prueba' and val(4, 'emp') == 'Consultora de prueba' and val(2, 'emp') == 'OBRA', f'{label}: «Completar» llena solo los vacíos')
+        page.uncheck('.sheet [name=inc_2]'); page.wait_for_timeout(50)
+        check('Importar 4' in txt(page, '.sheet .actions button[type=submit]'), f'{label}: destildar descuenta')
+        page.check('.sheet [name=inc_2]'); page.wait_for_timeout(400)
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de importar {malos[:4]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'importar-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet .actions button[type=submit]'); page.wait_for_selector('#toast-undo')
+        rs = get(page, 'config')['recibos']
+        por = {(r['emp'], r['mes']): r for r in rs}
+        check(len(rs) == 5 and ('Consultora de prueba', '2025-09') in por and ('Consultora de prueba', '2025-10') in por and ('OBRA', '2025-10') in por, f'{label}: 4 recibos nuevos {list(por)}')
+        r0 = por[('Hospital Prueba', '2025-02')]
+        check(r0['id'] == 'r0' and r0['nota'] == 'cargado a mano' and len(r0.get('adj', [])) == 1, f'{label}: el PDF se sumó al recibo que no tenía archivo')
+        check(len(por[('Hospital Prueba', '2025-06')]['adj']) == 1, f'{label}: el repetido no se importó')
+        aid = por[('OBRA', '2025-10')]['adj'][0]['id']; rid = por[('OBRA', '2025-10')]['id']
+        check(page.evaluate(f"adjGet('{aid}').then(r => !!r && r.recibo === '{rid}' && r.mes === '2025-10')"), f'{label}: archivo en IndexedDB con su recibo')
+        check('5 archivos importados' in txt(page, '#toast'), f'{label}: aviso «{txt(page, "#toast")}»')
+        page.screenshot(path=str(SHOTS / f'importar-lista-{w}-{theme}.png'))
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        rs = get(page, 'config')['recibos']
+        check(len(rs) == 1 and rs[0]['id'] == 'r0' and 'adj' not in rs[0] and rs[0]['nota'] == 'cargado a mano', f'{label}: Deshacer saca todo lo importado {rs}')
+        # de nuevo, y queda después de recargar; volver a importar lo mismo avisa «Ya está cargado»
+        page.set_input_files('.sheet #rec-multi', archivos[:1]); page.wait_for_selector('.sheet .imp-lista')
+        page.click('.sheet .actions button[type=submit]'); page.wait_for_selector('#toast-undo')
+        page.set_input_files('.sheet #rec-multi', archivos[:1]); page.wait_for_selector('.sheet .imp-lista')
+        check(not chk(0) and 'Ya está cargado' in txt(page, '.sheet [data-imp-est="0"]'), f'{label}: lo ya cargado viene destildado')
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet .rec-f')
+        page.keyboard.press('Escape'); page.reload(); page.wait_for_selector('.hero')
+        rs = get(page, 'config')['recibos']
+        check(len(rs) == 2 and page.evaluate(f"adjGet('{[r for r in rs if r['mes']=='2025-06'][0]['adj'][0]['id']}').then(r => !!r)"), f'{label}: sigue después de recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -2755,7 +2838,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, importar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
