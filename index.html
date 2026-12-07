@@ -236,6 +236,18 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .rec-cuenta{grid-column:1/-1;margin:2px 0 0;padding:10px 12px;border-radius:11px;background:color-mix(in srgb,var(--primary) 6%,var(--surface-2));font-size:13px;line-height:1.5}
 .rec-cuenta:empty{display:none}
 .rec-cuenta .link{padding:0 2px;font-size:13px}
+.rec-evo{margin:2px 0 10px}
+.rec-evo svg{width:100%;height:auto;display:block;overflow:visible}
+.rec-evo text{fill:var(--muted);font-size:11px;font-weight:600;font-family:inherit}
+.rec-evo text.v{fill:var(--text);font-weight:800;font-size:11.5px}
+.rec-evo .hit{cursor:pointer}
+.rec-evo-ley{display:flex;gap:14px;font-size:12px;color:var(--muted);font-weight:600;margin:0 0 4px}
+.rec-evo-ley i{display:inline-block;width:16px;height:0;border-top:2px solid var(--primary);vertical-align:3px;margin-right:6px}
+.rec-evo-ley i.br{border-top:2px dashed var(--muted)}
+.rec-evo-res{margin:4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+.rec-evo-res b{color:var(--text)}
+.rec-evo-res .up{color:var(--pos);font-weight:800}.rec-evo-res .down{color:var(--neg);font-weight:800}
+.rec-evo-nota{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
 .rec-neto{font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}
 .arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
 .adj-n{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -667,8 +679,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.3';
+const VERSION = '4.4';
 const CHANGELOG = [
+  {v:'4.4', fecha:'7 dic 2026', items:[
+    'En «Recibos de sueldo», cada empleador tiene ahora un gráfico con la evolución del neto mes a mes (hasta 24 meses). Si cargaste el bruto en el detalle, aparece también como línea punteada.',
+    'Debajo del gráfico ves el último neto, cuánto cambió contra el recibo anterior, el promedio y el mes más alto. Los meses sin neto cortan la línea para que no parezca que cobraste lo mismo.',
+    'Tocá un punto del gráfico para abrir el recibo de ese mes.'
+  ]},
   {v:'4.3', fecha:'6 dic 2026', items:[
     'Cada recibo de sueldo tiene ahora «Detalle del recibo»: el bruto, los descuentos (jubilación, Ley 19.032/PAMI, obra social, sindicato, Ganancias y otros) y los adicionales (guardias, horas extra y otros). Todo es opcional: completás lo que figura en tu recibo.',
     'La app hace la cuenta (bruto − descuentos) mientras escribís y la compara con el neto. Si no anotaste el neto, «Usar como neto» lo completa con un toque; si no coincide, te avisa antes de guardar por si hubo un error de tipeo.',
@@ -1876,6 +1893,51 @@ function recFaltan(l){
   return out;
 }
 const recNombreArchivo = r => 'Recibo '+r.emp;
+/* Evolución del neto por empleador (v4.4, ítem 39). Solo lee config.recibos (sin cambio de esquema): suma por mes el neto y el
+   bruto del detalle de los recibos de ese empleador (si hay dos el mismo mes, se suman). Rango: del primer al último mes con neto,
+   como mucho REC_EVO_MESES; los meses sin neto cortan la línea. Base para el aviso del ítem 40. */
+const REC_EVO_MESES = 24;
+const recMesIdx = k => { const [y,m]=String(k).split('-').map(Number); return y*12+m-1; };
+const recIdxMes = i => `${Math.floor(i/12)}-${String(i%12+1).padStart(2,'0')}`;
+function recSerie(g){
+  const by=new Map();
+  g.forEach(r=>{ const o=by.get(r.mes)||{mes:r.mes, neto:null, bruto:null, id:r.id};
+    if(r.neto!=='' && r.neto!=null && isFinite(Number(r.neto))) o.neto=(o.neto||0)+Number(r.neto);
+    if(r.det?.bruto!=null) o.bruto=(o.bruto||0)+Number(r.det.bruto);
+    by.set(r.mes, o); });
+  const con=[...by.values()].filter(x=>x.neto!=null).map(x=>x.mes).sort();
+  if(!con.length) return {meses:[], pts:[]};
+  const fin=recMesIdx(con[con.length-1]), ini=Math.max(recMesIdx(con[0]), fin-REC_EVO_MESES+1), meses=[];
+  for(let i=ini;i<=fin;i++){ const k=recIdxMes(i); meses.push(by.get(k)||{mes:k, neto:null, bruto:null, id:null}); }
+  return {meses, pts:meses.filter(x=>x.neto!=null)};
+}
+const recPct = (a,b) => b ? Math.round((a-b)/b*1000)/10 : null;
+function recEvoBloque(g){
+  const {meses, pts}=recSerie(g), emp=g[0].emp;
+  if(pts.length<2) return pts.length===1 && g.length>1 ? `<p class="rec-evo-nota">Anotá el neto de otro mes para ver cómo evoluciona.</p>` : '';
+  const conBruto=meses.filter(x=>x.bruto!=null).length>=2;
+  const W=320, H=136, L=6, R=6, T=24, B=20, pw=W-L-R, ph=H-T-B, n=meses.length;
+  const max=Math.max(1, ...meses.map(x=>Math.max(x.neto||0, conBruto?(x.bruto||0):0)));
+  const X=i=> n===1 ? L+pw/2 : L+i*pw/(n-1), Y=v=> T+(1-v/max)*ph;
+  const linea=k=>{ let d='', abierto=false; meses.forEach((x,i)=>{ if(x[k]==null){ abierto=false; return; } d+=`${abierto?'L':'M'}${X(i).toFixed(1)} ${Y(x[k]).toFixed(1)}`; abierto=true; }); return d; };
+  const grid=[.5,1].map(f=>`<line x1="${L}" x2="${W-R}" y1="${Y(max*f).toFixed(1)}" y2="${Y(max*f).toFixed(1)}" stroke="var(--muted)" stroke-opacity=".3" stroke-dasharray="3 4"/>`).join('')
+    + `<text x="${L}" y="${T-6}">${compact(max)}</text><line x1="${L}" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-opacity=".45"/>`;
+  const iu=meses.length-1, ult=meses[iu], lx=X(iu);
+  const etqMes=[0, iu].concat(n>=7?[Math.round(iu/2)]:[]).map(i=>`<text x="${X(i).toFixed(1)}" y="${H-4}" text-anchor="${i===0?'start':i===iu?'end':'middle'}">${esc(recMesCorto(meses[i].mes))}</text>`).join('');
+  const pb=conBruto ? `<path d="${linea('bruto')}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round"/>`+meses.map((x,i)=>x.bruto==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(x.bruto).toFixed(1)}" r="3" fill="var(--muted)"/>`).join('') : '';
+  const pn=`<path d="${linea('neto')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+    + meses.map((x,i)=>x.neto==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(x.neto).toFixed(1)}" r="4" fill="var(--primary)" stroke="var(--surface)" stroke-width="2"/>`).join('');
+  const hits=meses.map((x,i)=>x.neto==null&&x.bruto==null?'':`<circle class="hit" data-rec-evo="${esc(x.id||'')}" cx="${X(i).toFixed(1)}" cy="${Y(x.neto!=null?x.neto:x.bruto).toFixed(1)}" r="12" fill="transparent"><title>${esc(recMesTxt(x.mes))}: neto ${x.neto!=null?recM(x.neto):'sin anotar'}${x.bruto!=null?' · bruto '+recM(x.bruto):''}</title></circle>`).join('');
+  const abajo = conBruto && ult.bruto!=null && Y(ult.bruto) > Y(ult.neto)-26 && Y(ult.bruto) <= Y(ult.neto); // el bruto queda justo arriba: la etiqueta va debajo
+  const val=`<text class="v" x="${(lx-8).toFixed(1)}" y="${(abajo ? Math.min(Y(ult.neto)+18, H-B-3) : Y(ult.neto)-9).toFixed(1)}" text-anchor="end">${compact(ult.neto)}</text>`;
+  const ant=pts[pts.length-2], pct=recPct(ult.neto, ant.neto), prom=pts.reduce((a,x)=>a+x.neto,0)/pts.length;
+  const mx=pts.reduce((a,x)=>x.neto>a.neto?x:a, pts[0]), mn=pts.reduce((a,x)=>x.neto<a.neto?x:a, pts[0]);
+  const var_= pct==null ? '' : pct===0 ? ` · igual que ${esc(recMesCorto(ant.mes))}` : ` · <span class="${pct>0?'up':'down'}">${pct>0?'▲':'▼'} ${numStr(Math.abs(pct))} %</span> vs ${esc(recMesCorto(ant.mes))}`;
+  const aria=`Neto de ${emp} por mes, de ${recMesTxt(meses[0].mes)} a ${recMesTxt(ult.mes)}: mínimo ${recM(mn.neto)} en ${recMesTxt(mn.mes)}, máximo ${recM(mx.neto)} en ${recMesTxt(mx.mes)}, último ${recM(ult.neto)}.`;
+  return `<div class="rec-evo" data-rec-evo-emp="${esc(emp)}">${conBruto?`<div class="rec-evo-ley"><span><i></i>Neto</span><span><i class="br"></i>Bruto</span></div>`:''}
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${grid}${pb}${pn}${val}${etqMes}${hits}</svg>
+    <p class="rec-evo-res">Último neto: <b>${recM(ult.neto)}</b> (${esc(recMesCorto(ult.mes))})${var_}<br>Promedio <b>${recM(Math.round(prom))}</b> en ${pts.length} meses · más alto ${recM(mx.neto)} (${esc(recMesCorto(mx.mes))})</p></div>`;
+}
 function sheetRecibos(foco){
   const l=config.recibos||[], grupos=new Map();
   l.forEach(r=>{ const k=normTxt(r.emp); if(!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(r); });
@@ -1887,7 +1949,7 @@ function sheetRecibos(foco){
       const filas=g.map(r=>{ const y=r.mes.slice(0,4), n=adjDe(r).length, h=y!==anio?`<li class="arch-anio" aria-hidden="true">${y}</li>`:''; anio=y;
         return h+`<li class="arch-f rec-f" data-rec="${esc(r.id)}">${svg(n?'doc':'recibo')}<span class="adj-n"><b>${esc(recMesTxt(r.mes))}</b><small>${n?`${n} archivo${n>1?'s':''}`:'Sin archivo'}${r.det?.bruto!=null?' · Bruto '+recM(r.det.bruto):''}${recHayDesc(r.det)?' · Desc. '+recM(recDescTotal(r.det)):''}${r.nota?' · '+esc(r.nota):''}</small></span>${r.neto!==''?`<span class="rec-neto">${money(r.neto)}</span>`:''}<button type="button" class="link" data-rec-abrir="${esc(r.id)}" aria-label="Abrir el recibo de ${esc(r.emp)} de ${esc(recMesTxt(r.mes))}">Abrir</button></li>`; }).join('');
       const fh = falt.length ? `<div class="rec-falta" role="group" aria-label="Meses sin recibo de ${esc(g[0].emp)}">Falta${falt.length>1?'n':''} ${falt.length} mes${falt.length>1?'es':''}: tocá uno para cargarlo.<div class="rec-chips">${falt.slice(-12).reverse().map(k=>`<button type="button" class="rec-chip" data-rec-nuevo="${esc(k)}" data-emp="${esc(g[0].emp)}" aria-label="Cargar el recibo de ${esc(g[0].emp)} de ${esc(recMesTxt(k))}">${esc(recMesCorto(k))}</button>`).join('')}${falt.length>12?`<span class="rec-falta">y ${falt.length-12} más</span>`:''}</div></div>` : '';
-      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
+      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${recEvoBloque(g)}${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
     }).join('');
   const imp = adjDisponible() ? `<div class="rec-imp-bar"><label class="adj-add">${svg('clip')}<span>Importar varios</span><input type="file" id="rec-multi" class="sr-only" multiple accept="image/*,application/pdf"></label><small>Elegí varios PDF juntos: la app lee el empleador y el mes del nombre de cada archivo.</small></div>` : '';
   openSheet({title:'Recibos de sueldo', body:imp+body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
@@ -1895,6 +1957,7 @@ function sheetRecibos(foco){
   const multi=f.querySelector('#rec-multi'); if(multi) multi.onchange=()=>{ const fs=[...(multi.files||[])]; multi.value=''; if(fs.length) sheetImportarRecibos(fs); };
   f.querySelectorAll('[data-rec-abrir]').forEach(b=>b.onclick=()=>sheetRecibo(b.dataset.recAbrir));
   f.querySelectorAll('[data-rec-nuevo]').forEach(b=>b.onclick=()=>sheetRecibo(null, {emp:b.dataset.emp, mes:b.dataset.recNuevo}));
+  f.querySelectorAll('[data-rec-evo]').forEach(c=>{ if(c.dataset.recEvo) c.addEventListener('click',()=>sheetRecibo(c.dataset.recEvo)); });
   if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:false}), 60);
 }
 /* Importar varios recibos (v4.2; pendiente de los ~50 recibos del Drive de Gonzalo). recLeerNombre(nombre, emps) → {emp, mes}

@@ -11,6 +11,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
   - (v4.1) recibos de sueldo (`recibos`): esquema 5, alta con archivo, faltantes, repetido, visor, descarga, Deshacer
+  - (v4.4) evolución del neto por empleador (`recibo_evo`): serie por mes, cortes, bruto, resumen, abrir desde un punto, privado
   - (v4.2) importar varios recibos (`importar`): lectura de empleador y mes de los nombres (formatos del Drive), lista
     con repetidos y ya cargados destildados, archivo que no es PDF, «Completar» los vacíos, errores por fila, se suma
     al recibo sin archivo, IndexedDB, Deshacer todo, recarga; 390 claro y 1280 oscuro
@@ -2814,6 +2815,64 @@ def recibo_detalle(b):
     check(r[0].get('det') == {'bruto': 1000, 'gan': 0} and 'det' not in r[1] and 'det' not in r[2], f'limpia el detalle inválido {r}')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def recibo_evo(b):
+    """(v4.4, ítem 39) Gráfico de evolución del neto por empleador: solo lee config.recibos, sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    recs = [{'id': 'a1', 'emp': 'Hospital Prueba', 'mes': '2026-06', 'neto': 800000, 'nota': '', 'det': {'bruto': 1000000}},
+            {'id': 'a2', 'emp': 'Hospital Prueba', 'mes': '2026-07', 'neto': 820000, 'nota': '', 'det': {'bruto': 1020000}},
+            {'id': 'a3', 'emp': 'Hospital Prueba', 'mes': '2026-09', 'neto': 900000, 'nota': ''},
+            {'id': 'a4', 'emp': 'Hospital Prueba', 'mes': '2026-10', 'neto': 860000, 'nota': '', 'det': {'bruto': 1100000}},
+            {'id': 'a5', 'emp': 'Hospital Prueba', 'mes': '2026-10', 'neto': 40000, 'nota': 'complemento'},
+            {'id': 'a6', 'emp': 'Hospital Prueba', 'mes': '2026-08', 'neto': '', 'nota': 'sin neto'},
+            {'id': 'b1', 'emp': 'Clínica Ejemplo', 'mes': '2026-10', 'neto': 300000, 'nota': ''},
+            {'id': 'b2', 'emp': 'Clínica Ejemplo', 'mes': '2026-11', 'neto': '', 'nota': ''},
+            {'id': 'c1', 'emp': 'Solo Uno', 'mes': '2026-11', 'neto': 100000, 'nota': ''}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}], 'gastos': [], 'presupuestos': {}, 'recibos': recs},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.3', 'vistoNovedades': ['4.3'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-07T10:00:00'
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'evolución {w} {theme}'
+        print(f'\n== Evolución del neto (v4.4) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        antes = get(page, 'config')['recibos']
+        s_ = page.evaluate("recSerie(config.recibos.filter(r=>r.emp==='Hospital Prueba'))")
+        check([m['mes'] for m in s_['meses']] == ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10'] and [m['neto'] for m in s_['meses']] == [800000, 820000, None, 900000, 900000], f'{label}: serie por mes con corte y suma del mismo mes {[m["neto"] for m in s_["meses"]]}')
+        check([m['bruto'] for m in s_['meses']] == [1000000, 1020000, None, None, 1100000], f'{label}: bruto del detalle')
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet .rec-f')
+        check(page.locator('.sheet .rec-evo').count() == 1 and page.locator('.sheet .rec-evo[data-rec-evo-emp="Hospital Prueba"]').count() == 1, f'{label}: gráfico solo para el empleador con 2+ meses con neto')
+        check('Anotá el neto de otro mes' in txt(page, '.sheet'), f'{label}: pista para el empleador con un solo neto y más recibos')
+        d = page.get_attribute('.rec-evo svg path[stroke="var(--primary)"]', 'd')
+        check(d.count('M') == 2 and d.count('L') == 2, f'{label}: la línea del neto se corta en el mes sin neto «{d}»')
+        check(page.locator('.rec-evo svg path[stroke-dasharray]').count() == 1 and 'Bruto' in txt(page, '.rec-evo-ley'), f'{label}: bruto punteado con leyenda')
+        r = txt(page, '.rec-evo-res')
+        check('Último neto: $ 900.000 (Oct 2026)' in r and 'igual que Sep 2026' in r and 'Promedio $ 855.000 en 4 meses' in r and 'más alto $ 900.000 (Sep 2026)' in r, f'{label}: resumen «{r}»')
+        aria = page.get_attribute('.rec-evo svg', 'aria-label').replace('\xa0', ' ')
+        check('de Junio 2026 a Octubre 2026' in aria and 'mínimo $ 800.000 en Junio 2026' in aria, f'{label}: descripción accesible «{aria}»')
+        check(page.locator('.rec-evo svg circle.hit').count() == 4, f'{label}: un punto tocable por mes con datos')
+        page.wait_for_timeout(400)  # que termine la animación de la hoja antes de medir contraste
+        page.screenshot(path=str(SHOTS / f'evo-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.locator('.rec-evo svg circle.hit').nth(1).dispatch_event('click'); page.wait_for_selector('.sheet input[name=emp]')
+        check(page.input_value('.sheet input[name=mes]') == '2026-07' and page.input_value('.sheet input[name=emp]') == 'Hospital Prueba', f'{label}: tocar un punto abre ese recibo')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(get(page, 'config')['recibos'] == antes and get(page, 'meta')['schemaVersion'] == 5, f'{label}: no cambia los datos ni el esquema')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Evolución del neto (v4.4): casos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("""(()=>{ const l=[]; for(let i=0;i<30;i++){ const y=2024+Math.floor(i/12), m=i%12+1; l.push({id:'z'+i, emp:'X', mes:`${y}-${String(m).padStart(2,'0')}`, neto:1000+i}); }
+        const s=recSerie(l); return {n:s.meses.length, prim:s.meses[0].mes, ult:s.meses.at(-1).mes, vacio:recSerie([{id:'q',emp:'X',mes:'2026-01',neto:''}]).meses.length,
+          sube:recEvoBloque([{id:'u1',emp:'X',mes:'2026-01',neto:100},{id:'u2',emp:'X',mes:'2026-02',neto:110}]), uno:recEvoBloque([{id:'v',emp:'X',mes:'2026-01',neto:100}])}; })()""")
+    check(r['n'] == 24 and r['prim'] == '2024-07' and r['ult'] == '2026-06' and r['vacio'] == 0, f'hasta 24 meses, sin neto no hay serie {r["n"]} {r["prim"]} {r["ult"]}')
+    check('▲ 10 %' in r['sube'] and 'class="up"' in r['sube'] and r['uno'] == '', 'variación en % y nada con un solo recibo')
+    page.evaluate("PRIV.on=true")
+    check('$ •••' in page.evaluate("recEvoBloque(config.recibos.filter(r=>r.emp==='Hospital Prueba'))").replace('\xa0', ' '), 'con «Ocultar montos» no muestra cifras')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def importar(b):
     """(v4.2) Importar varios recibos: lee empleador y mes del nombre, vista previa editable, repetidos, se suma a lo que había, Deshacer."""
     get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
@@ -2913,7 +2972,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, importar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, importar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
