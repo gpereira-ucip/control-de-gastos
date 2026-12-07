@@ -2739,6 +2739,81 @@ def recibos(b):
     check(d['config']['recibos'] == [], 'migración 4 → 5 agrega la lista vacía')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def recibo_detalle(b):
+    """(v4.3, ítem 38) Detalle del recibo: bruto, descuentos y adicionales opcionales, cuenta en vivo, «Usar como neto», avisos, limpieza, sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}], 'gastos': [], 'presupuestos': {},
+                       'recibos': [{'id': 'r0', 'emp': 'Hospital Prueba', 'mes': '2026-10', 'neto': 700000, 'nota': 'viejo, sin detalle'}]},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.2', 'vistoNovedades': ['4.2'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-06T10:00:00'
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'detalle {w} {theme}'
+        print(f'\n== Detalle del recibo (v4.3) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        check(get(page, 'meta')['schemaVersion'] == 5 and get(page, 'config')['recibos'][0]['neto'] == 700000 and 'det' not in get(page, 'config')['recibos'][0], f'{label}: recibo viejo intacto, sin cambio de esquema')
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet .rec-f')
+        page.click('.sheet [data-rec-abrir=r0]'); page.wait_for_selector('.sheet #rec-det')
+        check(not page.evaluate("document.querySelector('#rec-det').open") and 'opcional' in txt(page, '#rec-det summary'), f'{label}: «Detalle del recibo» cerrado si no tiene datos')
+        page.click('#rec-det summary'); page.wait_for_selector('.sheet input[name=d_bruto]')
+        check(page.locator('.sheet input[name^=d_]').count() == 10, f'{label}: bruto, 6 descuentos y 3 adicionales')
+        page.fill('.sheet input[name=neto]', '')
+        page.fill('.sheet input[name=d_bruto]', '1.000.000'); page.fill('.sheet input[name=d_jub]', '110.000'); page.fill('.sheet input[name=d_pami]', '30000')
+        page.fill('.sheet input[name=d_os]', '30.000'); page.fill('.sheet input[name=d_gan]', '80.000,50'); page.fill('.sheet input[name=d_guard]', '200.000')
+        c = txt(page, '#rec-cuenta')
+        check('$ 1.000.000' in c and '$ 250.000,50' in c and '= $ 749.999,50' in c and '25 %' in c and 'Usar como neto' in c and '$ 200.000' in c, f'{label}: cuenta en vivo «{c}»')
+        page.click('#rec-usar-neto'); page.wait_for_timeout(80)
+        check(page.input_value('.sheet input[name=neto]') == '749.999,5' and 'Coincide con el neto' in txt(page, '#rec-cuenta'), f'{label}: «Usar como neto» completa el neto')
+        page.screenshot(path=str(SHOTS / f'detalle-hoja-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en el detalle {malos[:3]}')
+        no_hscroll(page, w, label)
+        # error en un campo del detalle: no guarda
+        page.fill('.sheet input[name=d_sind]', 'abc')
+        page.click('.sheet .actions button:has-text("Guardar")'); page.wait_for_timeout(150)
+        check(page.locator('.sheet .f-msg:not(.warn)').count() == 1 and 'det' not in get(page, 'config')['recibos'][0], f'{label}: monto inválido en el detalle no guarda')
+        page.fill('.sheet input[name=d_sind]', '')
+        # neto que no coincide: aviso con «Guardar igual»
+        page.fill('.sheet input[name=neto]', '700.000')
+        check('(−$ 49.999,50)' in txt(page, '#rec-cuenta'), f'{label}: muestra la diferencia con el neto')
+        page.click('.sheet .actions button:has-text("Guardar")'); page.wait_for_timeout(150)
+        check('Bruto − descuentos da $ 749.999,50' in txt(page, '.sheet .f-msg.warn') and 'igual' in txt(page, '.sheet .actions button[type=submit]') and 'det' not in get(page, 'config')['recibos'][0], f'{label}: avisa si el neto no coincide')
+        page.click('.sheet .actions button:has-text("Guardar igual")'); page.wait_for_selector('.sheet .rec-f')
+        r = get(page, 'config')['recibos'][0]
+        check(r['neto'] == 700000 and r.get('det') == {'bruto': 1000000, 'jub': 110000, 'pami': 30000, 'os': 30000, 'gan': 80000.5, 'guard': 200000}, f'{label}: se guarda solo lo cargado {r.get("det")}')
+        f = txt(page, '.sheet .rec-f')
+        check('Bruto $ 1.000.000' in f and 'Desc. $ 250.000,50' in f, f'{label}: la fila muestra bruto y descuentos «{f}»')
+        # se reabre abierto con los valores; vaciar todo borra el detalle
+        page.click('.sheet [data-rec-abrir=r0]'); page.wait_for_selector('.sheet #rec-det[open]')
+        check(page.input_value('.sheet input[name=d_gan]') == '80.000,5' and 'descuentos $ 250.000,50' in txt(page, '#rec-det summary'), f'{label}: reabre con el detalle')
+        # descuentos mayores que el bruto: aviso
+        page.fill('.sheet input[name=d_odesc]', '900.000')
+        page.click('.sheet .actions button:has-text("Guardar")'); page.wait_for_timeout(150)
+        check('suman más que el bruto' in ' '.join(page.locator('.sheet .f-msg.warn').all_inner_texts()), f'{label}: avisa descuentos mayores que el bruto')
+        for k in ['bruto', 'jub', 'pami', 'os', 'gan', 'guard', 'odesc']: page.fill(f'.sheet input[name=d_{k}]', '')
+        page.click('.sheet .actions button:has-text("Guardar")'); page.wait_for_selector('.sheet .rec-f')
+        check('det' not in get(page, 'config')['recibos'][0] and get(page, 'config')['recibos'][0]['neto'] == 700000, f'{label}: vaciar el detalle lo borra y deja el neto')
+        # recibo nuevo con detalle
+        page.click('.sheet .actions button:has-text("Agregar recibo")'); page.wait_for_selector('.sheet input[name=emp]')
+        page.fill('.sheet input[name=emp]', 'Empleo de prueba'); page.fill('.sheet input[name=mes]', '2026-11')
+        if not page.evaluate("document.querySelector('#rec-det').open"): page.click('#rec-det summary')
+        page.fill('.sheet input[name=d_bruto]', '500000'); page.fill('.sheet input[name=d_hext]', '50000')
+        check('Cargá los descuentos' in txt(page, '#rec-cuenta') and '$ 50.000' in txt(page, '#rec-cuenta'), f'{label}: sin descuentos no calcula y muestra adicionales')
+        page.click('.sheet .actions button:has-text("Agregar")'); page.wait_for_selector('.sheet .rec-f >> nth=1')
+        rn = [x for x in get(page, 'config')['recibos'] if x['mes'] == '2026-11'][0]
+        check(rn.get('det') == {'bruto': 500000, 'hext': 50000} and rn['neto'] == '', f'{label}: recibo nuevo con detalle {rn}')
+        page.keyboard.press('Escape')
+        page.reload(); page.wait_for_selector('.hero')
+        check([x for x in get(page, 'config')['recibos'] if x['mes'] == '2026-11'][0].get('det') == {'bruto': 500000, 'hext': 50000}, f'{label}: sigue después de recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Detalle del recibo (v4.3): limpieza')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("limpiarRecibos([{emp:'A', mes:'2026-01', det:{bruto:'1000', jub:-5, os:'x', gan:0, raro:9, hext:1e12}}, {emp:'B', mes:'2026-02', det:[1]}, {emp:'C', mes:'2026-03', det:{jub:''}}])")
+    check(r[0].get('det') == {'bruto': 1000, 'gan': 0} and 'det' not in r[1] and 'det' not in r[2], f'limpia el detalle inválido {r}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def importar(b):
     """(v4.2) Importar varios recibos: lee empleador y mes del nombre, vista previa editable, repetidos, se suma a lo que había, Deshacer."""
     get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
@@ -2838,7 +2913,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, importar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, importar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
