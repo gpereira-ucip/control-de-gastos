@@ -247,6 +247,12 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .rec-evo-res{margin:4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
 .rec-evo-res b{color:var(--text)}
 .rec-evo-res .up{color:var(--pos);font-weight:800}.rec-evo-res .down{color:var(--neg);font-weight:800}
+.rec-baja{display:flex;flex-direction:column;gap:3px;align-items:flex-start;margin:0 0 10px;padding:9px 12px;border-radius:11px;border-left:3px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--surface));font-size:12.5px;line-height:1.45}
+.rec-baja b{font-size:13px;color:color-mix(in srgb,var(--warn) 82%,var(--text))}
+.rec-baja span strong{color:var(--text)}
+.rec-aviso .nudge-txt p strong{color:var(--text)}
+.rec-baja .link{padding:2px 0;font-size:12.5px}
+.rec-aviso .nudge-txt p+p{margin-top:6px}
 .rec-evo-nota{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
 .rec-neto{font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}
 .arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
@@ -679,8 +685,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.4';
+const VERSION = '4.5';
 const CHANGELOG = [
+  {v:'4.5', fecha:'8 dic 2026', items:[
+    'Si el neto de tu último recibo es más bajo que el del recibo anterior (5 % o más) o que lo que anotaste en Ingresos para ese empleador, la app te lo avisa en el Resumen, con cuánto menos y contra qué.',
+    'En «Recibos de sueldo», cada empleador muestra el mismo aviso debajo del gráfico, con «Abrir el recibo» para mirar el detalle (por ejemplo, si hubo menos guardias o un descuento nuevo).',
+    '«Entendido» guarda el aviso de ese recibo y no vuelve a aparecer; si cambiás el neto, la app lo revisa de nuevo. Al guardar un recibo con el neto más bajo, también te lo dice en el mensaje de abajo.'
+  ]},
   {v:'4.4', fecha:'7 dic 2026', items:[
     'En «Recibos de sueldo», cada empleador tiene ahora un gráfico con la evolución del neto mes a mes (hasta 24 meses). Si cargaste el bruto en el detalle, aparece también como línea punteada.',
     'Debajo del gráfico ves el último neto, cuánto cambió contra el recibo anterior, el promedio y el mes más alto. Los meses sin neto cortan la línea para que no parezca que cobraste lo mismo.',
@@ -1564,6 +1575,7 @@ async function load(){
   if(meta.aviso && typeof meta.aviso==='object' && AVISO_DIAS_OPC.includes(Number(meta.aviso.dias))) ui.avisoDias=Number(meta.aviso.dias);
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
   if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
+  ui.recVistos = Array.isArray(meta.recVistos) ? meta.recVistos.filter(f=>typeof f==='string').slice(-REC_VISTOS_MAX) : [];
   PRIV.on = meta.privado===true;
   ui.bienvenida = meta.bienvenida===undefined ? (!hadData && !BASE) : meta.bienvenida==='pendiente';
   if(meta.bienvenida===undefined) meta.bienvenida = (hadData || BASE) ? 'vista' : 'pendiente';
@@ -1899,6 +1911,56 @@ const recNombreArchivo = r => 'Recibo '+r.emp;
 const REC_EVO_MESES = 24;
 const recMesIdx = k => { const [y,m]=String(k).split('-').map(Number); return y*12+m-1; };
 const recIdxMes = i => `${Math.floor(i/12)}-${String(i%12+1).padStart(2,'0')}`;
+/* Neto más bajo (v4.5, ítem 40). Solo lee config.recibos y config.ingresos (sin cambio de esquema). Mira el último mes con neto de
+   cada empleador (recSerie, que suma los recibos del mismo mes) y lo compara con: el mes anterior con neto (baja ≥ REC_BAJA_PCT %) y lo
+   esperado = el estimado del ingreso de Ingresos cuyo nombre contiene al empleador o al revés («Hospital Garrahan» ↔ «Garrahan»), sin el
+   medio aguinaldo; baja ≥ REC_BAJA_PCT %. «Entendido» en el Resumen guarda la firma emp|mes|neto en meta.recVistos (no son datos). */
+const REC_BAJA_PCT = 5, REC_AVISO_MESES = 2, REC_VISTOS_MAX = 60;
+function recEsperado(emp){
+  const e=normTxt(emp); if(e.length<3) return null;
+  const x=config.ingresos.find(i=>{ if(i.sacItem || !(Number(i.estimado)>0)) return false; const n=normTxt(i.nombre||''); return n.length>=3 && (n.includes(e) || e.includes(n)); });
+  return x ? {nombre:x.nombre, monto:Number(x.estimado)} : null;
+}
+function recBaja(g){
+  if(!g || !g.length) return null;
+  const {pts}=recSerie(g); if(!pts.length) return null;
+  const u=pts[pts.length-1], a=pts.length>1?pts[pts.length-2]:null, esp=recEsperado(g[0].emp), lim=1-REC_BAJA_PCT/100;
+  const o={emp:g[0].emp, mes:u.mes, neto:u.neto, id:u.id, ant:null, esp:null};
+  if(a && a.neto>0 && u.neto<=a.neto*lim) o.ant={mes:a.mes, neto:a.neto, pct:-recPct(u.neto,a.neto)};
+  if(esp && u.neto<=esp.monto*lim) o.esp={...esp, dif:Math.round((esp.monto-u.neto)*100)/100, pct:-recPct(u.neto,esp.monto)};
+  return (o.ant||o.esp) ? o : null;
+}
+function recGrupos(){
+  const m=new Map(); (config.recibos||[]).forEach(r=>{ const k=normTxt(r.emp); if(!m.has(k)) m.set(k, []); m.get(k).push(r); });
+  return [...m.values()];
+}
+const recBajaFirma = b => `${normTxt(b.emp)}|${b.mes}|${b.neto}`;
+function recBajaTxt(b){
+  const p=[];
+  if(b.ant) p.push(`${numStr(b.ant.pct)} % menos que en ${esc(recMesTxt(b.ant.mes).toLowerCase())} (${recM(b.ant.neto)})`);
+  if(b.esp) p.push(`${recM(b.esp.dif)} menos que lo esperado (${recM(b.esp.monto)}, lo que anotaste en Ingresos para «${esc(b.esp.nombre)}»)`);
+  return `En ${esc(recMesTxt(b.mes).toLowerCase())} cobraste <strong>${recM(b.neto)}</strong>: ${p.join(' y ')}.`;
+}
+function recBajaBloque(g){
+  const b=recBaja(g); if(!b) return '';
+  return `<div class="rec-baja" role="note" data-rec-baja="${esc(b.emp)}"><b>Neto más bajo</b><span>${recBajaTxt(b)}</span>${b.id?`<button type="button" class="link" data-rec-abrir="${esc(b.id)}" aria-label="Abrir el recibo de ${esc(b.emp)} de ${esc(recMesTxt(b.mes))}">Abrir el recibo</button>`:''}</div>`;
+}
+/* Para el Resumen: solo recibos recientes (del mes en curso o de los REC_AVISO_MESES anteriores) y no marcados como vistos. */
+function recBajasAviso(){
+  const d=new Date(), desde=recIdxMes(d.getFullYear()*12+d.getMonth()-REC_AVISO_MESES), vistos=new Set(ui.recVistos||[]);
+  return recGrupos().map(recBaja).filter(b=>b && b.mes>=desde && !vistos.has(recBajaFirma(b))).sort((A,B)=>B.mes.localeCompare(A.mes)||A.emp.localeCompare(B.emp,'es'));
+}
+function recAviso(){
+  const l=recBajasAviso(); if(!l.length) return '';
+  const b=l[0], tit = l.length>1 ? `Bajó el neto de ${l.length} recibos` : `Bajó el neto de ${b.emp}`;
+  const cuerpo = l.map(x=>`<p data-key="rb-${esc(normTxt(x.emp))}">${l.length>1?`<strong>${esc(x.emp)}.</strong> `:''}${recBajaTxt(x)}</p>`).join('');
+  return `<div class="card nudge rec-aviso" id="aviso-recibo" role="status">
+    <span class="ic">${svg('recibo')}</span>
+    <div class="nudge-txt"><b>${esc(tit)}</b>${cuerpo}
+      <p>Puede ser por menos guardias, un descuento nuevo o un pago que todavía no entró. El detalle del recibo te ayuda a ver la diferencia.</p>
+      <div class="nudge-act"><button class="btn" data-act="recibos">Ver recibos</button><button class="btn ghost" data-act="rec-aviso-ok">Entendido</button></div>
+    </div></div>`;
+}
 function recSerie(g){
   const by=new Map();
   g.forEach(r=>{ const o=by.get(r.mes)||{mes:r.mes, neto:null, bruto:null, id:r.id};
@@ -1949,7 +2011,7 @@ function sheetRecibos(foco){
       const filas=g.map(r=>{ const y=r.mes.slice(0,4), n=adjDe(r).length, h=y!==anio?`<li class="arch-anio" aria-hidden="true">${y}</li>`:''; anio=y;
         return h+`<li class="arch-f rec-f" data-rec="${esc(r.id)}">${svg(n?'doc':'recibo')}<span class="adj-n"><b>${esc(recMesTxt(r.mes))}</b><small>${n?`${n} archivo${n>1?'s':''}`:'Sin archivo'}${r.det?.bruto!=null?' · Bruto '+recM(r.det.bruto):''}${recHayDesc(r.det)?' · Desc. '+recM(recDescTotal(r.det)):''}${r.nota?' · '+esc(r.nota):''}</small></span>${r.neto!==''?`<span class="rec-neto">${money(r.neto)}</span>`:''}<button type="button" class="link" data-rec-abrir="${esc(r.id)}" aria-label="Abrir el recibo de ${esc(r.emp)} de ${esc(recMesTxt(r.mes))}">Abrir</button></li>`; }).join('');
       const fh = falt.length ? `<div class="rec-falta" role="group" aria-label="Meses sin recibo de ${esc(g[0].emp)}">Falta${falt.length>1?'n':''} ${falt.length} mes${falt.length>1?'es':''}: tocá uno para cargarlo.<div class="rec-chips">${falt.slice(-12).reverse().map(k=>`<button type="button" class="rec-chip" data-rec-nuevo="${esc(k)}" data-emp="${esc(g[0].emp)}" aria-label="Cargar el recibo de ${esc(g[0].emp)} de ${esc(recMesTxt(k))}">${esc(recMesCorto(k))}</button>`).join('')}${falt.length>12?`<span class="rec-falta">y ${falt.length-12} más</span>`:''}</div></div>` : '';
-      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${recEvoBloque(g)}${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
+      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${recEvoBloque(g)}${recBajaBloque(g)}${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
     }).join('');
   const imp = adjDisponible() ? `<div class="rec-imp-bar"><label class="adj-add">${svg('clip')}<span>Importar varios</span><input type="file" id="rec-multi" class="sr-only" multiple accept="image/*,application/pdf"></label><small>Elegí varios PDF juntos: la app lee el empleador y el mes del nombre de cada archivo.</small></div>` : '';
   openSheet({title:'Recibos de sueldo', body:imp+body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
@@ -2133,7 +2195,11 @@ function sheetRecibo(id, pre){
       if(pend.length) nuevo.adj=pend.map(p=>p.a);
       (config.recibos ||= []).push(nuevo);
     }
-    await saveAll(); render(); sheetRecibos(); toast(r?'Recibo guardado':'Recibo agregado'); return false;
+    await saveAll(); render(); sheetRecibos();
+    { const rid=r?r.id:config.recibos[config.recibos.length-1].id, bj=recBaja(config.recibos.filter(q=>normTxt(q.emp)===normTxt(emp)));
+      const extra = bj && bj.id===rid ? (bj.ant ? ` · el neto es ${numStr(bj.ant.pct)} % menor que el de ${recMesTxt(bj.ant.mes).toLowerCase()}` : ` · el neto es ${recM(bj.esp.dif)} menor que lo esperado`) : '';
+      toast((r?'Recibo guardado':'Recibo agregado')+extra); }
+    return false;
   }});
   const opts=recEmpleadores();
   openSheet({title:r?'Recibo de sueldo':'Nuevo recibo de sueldo', actions, body:`<div class="fields">
@@ -2692,7 +2758,7 @@ function viewResumen(t){
   /* Checklist del mes (pedido de Gonzalo, 14/11/2026): se ven todos los gastos fijos y lo tildado queda tildado en su lugar. */
   const lista = gastosDelMes().sort((a,b)=>(Number(a.vence)||99)-(Number(b.vence)||99));
   /* v3.4 (pedido de Gonzalo, 01/12/2026): los ingresos van primero, inmediatamente debajo del resumen oscuro. */
-  return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${respaldoAviso()}${docsCard()}${sacCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div></div>
+  return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cierreAviso()}${presAviso(t)}${recAviso()}${respaldoAviso()}${docsCard()}${sacCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div></div>
     ${config.ingresos.filter(x=>!ingFuera(x)).map(ingresoRow).join('')}
     ${(l=>l.length?`<div class="fuera-h" data-key="ing-pos-h"><span>Posibles este mes</span><span>${l.length}</span></div>${l.map(ingresoPosibleRow).join('')}`:'')(config.ingresos.filter(ingFuera))}
     <button class="arch-link" data-act="recibos" data-key="rec-link">${svg('recibo')}<span>Recibos de sueldo${(config.recibos||[]).length?` <b>${config.recibos.length}</b>`:''}</span></button>
@@ -4080,6 +4146,9 @@ document.addEventListener('click', async e=>{
     case 'sac-elegir': sheetSacElegir(); break;
     case 'comprobantes': sheetComprobantes(); break;
     case 'recibos': sheetRecibos(); break;
+    case 'rec-aviso-ok': { const fs=recBajasAviso().map(recBajaFirma); if(!fs.length) break;
+      ui.recVistos=[...(ui.recVistos||[]), ...fs].slice(-REC_VISTOS_MAX); const vs=ui.recVistos;
+      await metaPatch(mt=>{ mt.recVistos=vs; }); render(); toast('Listo, no te lo vuelvo a mostrar', async()=>{ ui.recVistos=(ui.recVistos||[]).filter(f=>!fs.includes(f)); const v2=ui.recVistos; await metaPatch(mt=>{ mt.recVistos=v2; }); render(); }); break; }
     case 'nube-traer': location.reload(); break;
     case 'aj-si': aplicarAjusteDic(); await saveAll(); render(); toast('Listo: tarjetas y gastos actualizados'); break;
     case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;

@@ -2873,6 +2873,87 @@ def recibo_evo(b):
     check('$ •••' in page.evaluate("recEvoBloque(config.recibos.filter(r=>r.emp==='Hospital Prueba'))").replace('\xa0', ' '), 'con «Ocultar montos» no muestra cifras')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def recibo_baja(b):
+    """(v4.5, ítem 40) Aviso de neto más bajo que el recibo anterior o que lo esperado (Ingresos). Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    recs = [{'id': 'a1', 'emp': 'Garrahan', 'mes': '2026-10', 'neto': 1000000, 'nota': ''},
+            {'id': 'a2', 'emp': 'Garrahan', 'mes': '2026-11', 'neto': 880000, 'nota': '', 'det': {'bruto': 1200000}},
+            {'id': 'b1', 'emp': 'Clínica Ejemplo', 'mes': '2026-10', 'neto': 500000, 'nota': ''},
+            {'id': 'b2', 'emp': 'Clínica Ejemplo', 'mes': '2026-11', 'neto': 490000, 'nota': ''},
+            {'id': 'c1', 'emp': 'Viejo SA', 'mes': '2026-01', 'neto': 500000, 'nota': ''},
+            {'id': 'c2', 'emp': 'Viejo SA', 'mes': '2026-02', 'neto': 100000, 'nota': ''}]
+    ings = [{'id': 'i1', 'nombre': 'Hospital Garrahan', 'estimado': 950000, 'nota': ''},
+            {'id': 'i2', 'nombre': 'Medio aguinaldo', 'estimado': 9000000, 'nota': '', 'sacItem': True},
+            {'id': 'i3', 'nombre': 'Clínica Ejemplo', 'estimado': 495000, 'nota': ''}]
+    seed = {'config': {'ingresos': ings, 'gastos': [], 'presupuestos': {}, 'recibos': recs},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {}, 'ingresos': {i['id']: {'real': '', 'cobrado': False} for i in ings}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.4', 'vistoNovedades': ['4.4'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-08T10:00:00'
+    print('\n== Neto más bajo (v4.5): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("""(()=>{ const G=e=>config.recibos.filter(r=>r.emp===e);
+        return {g:recBaja(G('Garrahan')), c:recBaja(G('Clínica Ejemplo')), v:recBaja(G('Viejo SA')), esp:recEsperado('Garrahan'), sac:recEsperado('Medio'),
+          corto:recEsperado('Ho'), lista:recBajasAviso().map(x=>x.emp),
+          uno:recBaja([{id:'u',emp:'Garrahan',mes:'2026-11',neto:900000}]), igual:recBaja([{id:'p',emp:'Z',mes:'2026-10',neto:100},{id:'q',emp:'Z',mes:'2026-11',neto:96}]),
+          justo:recBaja([{id:'p',emp:'Z',mes:'2026-10',neto:100},{id:'q',emp:'Z',mes:'2026-11',neto:95}]), sinNeto:recBaja([{id:'p',emp:'Z',mes:'2026-10',neto:''}]),
+          suma:recBaja([{id:'p',emp:'Z',mes:'2026-10',neto:100},{id:'q',emp:'Z',mes:'2026-11',neto:50},{id:'s',emp:'Z',mes:'2026-11',neto:40}])}; })()""")
+    g = r['g']
+    check(g and g['ant']['pct'] == 12 and g['ant']['mes'] == '2026-10' and g['esp']['monto'] == 950000 and g['esp']['dif'] == 70000 and g['id'] == 'a2', f'Garrahan: −12 % contra octubre y $70.000 menos que «Hospital Garrahan» {g}')
+    check(r['c'] is None, f'Clínica: −2 % y −1 % no avisa {r["c"]}')
+    check(r['v'] and r['v']['ant']['pct'] == 80, 'un recibo viejo también se calcula')
+    check(r['esp']['nombre'] == 'Hospital Garrahan' and r['sac'] is None and r['corto'] is None, 'esperado: busca por nombre, sin aguinaldo ni nombres muy cortos')
+    check(r['lista'] == ['Garrahan'], f'el Resumen solo avisa lo reciente {r["lista"]}')
+    check(r['uno'] and r['uno']['ant'] is None and r['uno']['esp']['dif'] == 50000, 'con un solo recibo compara con lo esperado')
+    check(r['igual'] is None and r['justo'] and r['justo']['ant']['pct'] == 5 and r['sinNeto'] is None and r['suma'] is not None and r['suma']['ant']['pct'] == 10, 'umbral del 5 % y recibos del mismo mes sumados')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'neto bajo {w} {theme}'
+        print(f'\n== Neto más bajo (v4.5) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        antes = get(page, 'config')
+        check(page.locator('#aviso-recibo').count() == 1, f'{label}: aviso en el Resumen')
+        a = txt(page, '#aviso-recibo')
+        check('Bajó el neto de Garrahan' in a and 'cobraste $ 880.000' in a and '12 % menos que en octubre 2026 ($ 1.000.000)' in a and '$ 70.000 menos que lo esperado ($ 950.000' in a, f'{label}: texto «{a}»')
+        page.screenshot(path=str(SHOTS / f'baja-res-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en el Resumen {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.click('#aviso-recibo [data-act=recibos]'); page.wait_for_selector('.sheet .rec-f')
+        check(page.locator('.sheet .rec-baja').count() == 2, f'{label}: aviso en Garrahan y en Viejo SA, no en Clínica')
+        rb = txt(page, '.sheet .rec-baja[data-rec-baja="Garrahan"]')
+        check('Neto más bajo' in rb and 'Abrir el recibo' in rb, f'{label}: bloque en la hoja «{rb}»')
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(SHOTS / f'baja-hoja-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.click('.sheet .rec-baja[data-rec-baja="Garrahan"] [data-rec-abrir]'); page.wait_for_selector('.sheet input[name=emp]')
+        check(page.input_value('.sheet input[name=mes]') == '2026-11', f'{label}: «Abrir el recibo» abre el de noviembre')
+        page.fill('.sheet input[name=neto]', '990000'); page.click('.sheet .actions .btn:has-text("Guardar")'); page.wait_for_selector('.sheet .rec-f')
+        check(page.locator('.sheet .rec-baja[data-rec-baja="Garrahan"]').count() == 0, f'{label}: con el neto corregido ya no avisa')
+        page.keyboard.press('Escape'); page.wait_for_timeout(300)
+        check(page.locator('#aviso-recibo').count() == 0, f'{label}: el Resumen tampoco')
+        # vuelve a bajar: aviso + toast al guardar
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet .rec-f')
+        page.click('.sheet [data-rec-abrir="a2"]'); page.wait_for_selector('.sheet input[name=emp]')
+        page.fill('.sheet input[name=neto]', '800000'); page.click('.sheet .actions .btn:has-text("Guardar")'); page.wait_for_selector('.sheet .rec-f')
+        t = txt(page, '.toast')
+        check('Recibo guardado · el neto es 20 % menor que el de octubre 2026' in t, f'{label}: el aviso de abajo lo dice «{t}»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(300)
+        page.click('#aviso-recibo [data-act=rec-aviso-ok]'); page.wait_for_timeout(200)
+        check(page.locator('#aviso-recibo').count() == 0 and get(page, 'meta')['recVistos'] == ['garrahan|2026-11|800000'], f'{label}: Entendido lo guarda en meta {get(page, "meta").get("recVistos")}')
+        page.click('.toast-undo'); page.wait_for_timeout(200)
+        check(page.locator('#aviso-recibo').count() == 1 and get(page, 'meta')['recVistos'] == [], f'{label}: Deshacer lo vuelve a mostrar')
+        page.click('#aviso-recibo [data-act=rec-aviso-ok]'); page.wait_for_timeout(200)
+        page.reload(); page.wait_for_selector('#app .card')
+        check(page.locator('#aviso-recibo').count() == 0, f'{label}: después de recargar sigue oculto')
+        page.evaluate("(async()=>{ config.recibos.find(r=>r.id==='a2').neto=700000; await saveAll(); render(); })()"); page.wait_for_timeout(200)
+        check(page.locator('#aviso-recibo').count() == 1, f'{label}: si el neto cambia, se revisa de nuevo')
+        c = get(page, 'config')
+        check(len(c['recibos']) == len(antes['recibos']) and c['ingresos'] == antes['ingresos'] and get(page, 'meta')['schemaVersion'] == 5, f'{label}: no se pierde nada ni cambia el esquema')
+        page.evaluate("PRIV.on=true; render()"); page.wait_for_timeout(100)
+        check('880' not in txt(page, '#aviso-recibo') and '•••' in txt(page, '#aviso-recibo'), f'{label}: «Ocultar montos» también oculta el aviso')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def importar(b):
     """(v4.2) Importar varios recibos: lee empleador y mes del nombre, vista previa editable, repetidos, se suma a lo que había, Deshacer."""
     get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
@@ -2972,7 +3053,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, importar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, importar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
