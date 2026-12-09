@@ -15,6 +15,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - (v4.2) importar varios recibos (`importar`): lectura de empleador y mes de los nombres (formatos del Drive), lista
     con repetidos y ya cargados destildados, archivo que no es PDF, «Completar» los vacíos, errores por fila, se suma
     al recibo sin archivo, IndexedDB, Deshacer todo, recarga; 390 claro y 1280 oscuro
+  - (v4.6) servicios mes a mes (`servicios`): serie de costo y consumo, Análisis, hoja de la factura, tocar una barra, privado
   - (v3.9) datos de la factura (`factura`): limpieza, hoja, validación, día de vencimiento, Deshacer, Volver, recarga, cierre de mes
   - (v1.4) aviso de respaldo: aparece con datos viejos sin respaldo, «Descargar» lo apaga y anota la fecha,
     «Más tarde» lo pospone 3 días, vuelve a los 7 días, no aparece en instalación nueva
@@ -3034,6 +3035,86 @@ def importar(b):
         check(len(rs) == 2 and page.evaluate(f"adjGet('{[r for r in rs if r['mes']=='2025-06'][0]['adj'][0]['id']}').then(r => !!r)"), f'{label}: sigue después de recargar')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def servicios(b):
+    """(v4.6, ítem 28) Consumo y costo por servicio mes a mes: solo lee historial y mes, sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, c='servicios', **kw): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False, **kw}
+    def hh(mes, reales, fact=None): return {'mesLabel': mes, 'ingresos': 500000, 'gastos': 100000, 'ahorro': 400000, 'guardado': '2026-11-01T10:00:00.000Z',
+                                          'detalle': {'porCat': {'servicios': 1}, 'reales': reales, **({'facturas': fact} if fact else {})}}
+    gs = [g('ga', 'Luz de prueba', 40000, unidad='kWh'), g('gb', 'Internet de prueba', 20000), g('gc', 'Seguro de prueba', 60000, 'transporte'), g('gd', 'Gas de prueba', 9000)]
+    hist = [hh('Octubre 2026', {'ga': 38000, 'gb': 20000, 'gc': 60000}, {'ga': {'nombre': 'Luz de prueba', 'unidad': 'kWh', 'consumo': 230, 'monto': 38000}}),
+            hh('Septiembre 2026', {'ga': 35000, 'gb': 18000}, {'ga': {'nombre': 'Luz de prueba', 'unidad': 'kWh', 'consumo': 250, 'monto': 35000}}),
+            hh('Julio 2026', {'ga': 30000, 'gd': 8000})]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': 41000, 'pagado': False, 'fact': {'consumo': 200}}, 'gb': {'real': '', 'pagado': False},
+                        'gc': {'real': '', 'pagado': False}, 'gd': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': hist,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.5', 'vistoNovedades': ['4.5'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'servicios {w} {theme}'
+        print(f'\n== Servicios mes a mes (v4.6) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+        s_ = page.evaluate("servSerie('ga')")
+        check([m['mes'] for m in s_['meses']] == ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'], f'{label}: meses de julio a noviembre con agosto vacío {[m["mes"] for m in s_["meses"]]}')
+        check([m['monto'] for m in s_['meses']] == [30000, None, 35000, 38000, 41000] and [m['consumo'] for m in s_['meses']] == [None, None, 250, 230, 200] and s_['unidad'] == 'kWh', f'{label}: costo del historial y del mes, consumo de las facturas')
+        check(page.evaluate("servSerie('gc').costos.length") == 1 and page.evaluate("servSerie('gb').consumos.length") == 0, f'{label}: un solo mes / sin consumo')
+        # Análisis del mes
+        page.click('#app [data-act=analisis]'); page.wait_for_selector('.sheet [data-key=serv]')
+        check(page.locator('.sheet .serv-g').count() == 2, f'{label}: solo servicios con 2+ meses (no el seguro: no es servicio; no el gas: un solo mes) {page.locator(".sheet .serv-g").count()}')
+        nombres = page.locator('.sheet .serv-g h4').all_inner_texts()
+        check([n.split('\n')[0].replace('Factura', '').strip() for n in nombres] == ['Internet de prueba', 'Luz de prueba'], f'{label}: orden alfabético {nombres}')
+        luz = '.sheet .serv-g[data-key=sv-ga]'
+        check(page.locator(f'{luz} svg rect:not(.hit)').count() == 4 and page.locator(f'{luz} svg path').count() == 1 and page.locator(f'{luz} svg rect.hit').count() == 4, f'{label}: 4 barras, línea de consumo y 4 zonas tocables')
+        d = page.get_attribute(f'{luz} svg path', 'd')
+        check(d.count('M') == 1 and d.count('L') == 2, f'{label}: línea de consumo de 3 meses «{d}»')
+        r = txt(page, f'{luz} .serv-res')
+        check('Último costo: $ 41.000 (Nov 2026) · ▲ 7,9 % vs Oct 2026 · promedio $ 36.000' in r, f'{label}: costo «{r}»')
+        check('Consumo: 200 kWh (Nov 2026) · ▼ 13 % vs Oct 2026' in r and 'Costo por kWh: $ 205 (antes $ 165 · ▲ 24,1 %)' in r, f'{label}: consumo y costo por unidad «{r}»')
+        check(page.locator(f'{luz} .serv-res .sube').count() == 2 and page.locator(f'{luz} .serv-res .baja').count() == 1, f'{label}: suba en rojo y baja en verde')
+        check('Consumo (kWh)' in txt(page, f'{luz} .serv-ley') and 'Consumo' not in txt(page, '.sheet .serv-g[data-key=sv-gb] .serv-ley'), f'{label}: leyenda de consumo solo si hay consumo')
+        ib = txt(page, '.sheet .serv-g[data-key=sv-gb] .serv-res')
+        check('Último costo: $ 20.000 (Oct 2026) · ▲ 11,1 % vs Sep 2026' in ib and 'Consumo' not in ib, f'{label}: servicio sin factura usa los reales «{ib}»')
+        aria = page.get_attribute(f'{luz} svg', 'aria-label').replace('\xa0', ' ')
+        check('de Julio 2026 a Noviembre 2026' in aria and 'Nov 2026 $ 41.000 y 200 kWh' in aria, f'{label}: descripción accesible «{aria}»')
+        page.wait_for_timeout(400)
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Análisis {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.locator(luz).scroll_into_view_if_needed()
+        page.screenshot(path=str(SHOTS / f'servicios-analisis-{w}-{theme}.png'))
+        page.locator(f'{luz} svg rect.hit').first.dispatch_event('click'); page.wait_for_timeout(200)
+        check('Julio 2026: $ 30.000' in txt(page, '#toast'), f'{label}: tocar una barra muestra el mes ({txt(page, "#toast")!r})')
+        page.click(f'{luz} [data-act=serv-fact]'); page.wait_for_selector('.sheet #fact-evo')
+        check(txt(page, '#sheet-title') == 'Factura de Luz de prueba' and page.locator('.sheet #fact-evo .serv-evo').count() == 1 and 'mes a mes' in txt(page, '.sheet #fact-evo').lower(), f'{label}: «Factura» abre la hoja con el gráfico')
+        page.wait_for_timeout(400)
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de la factura {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'servicios-factura-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gc]'); page.wait_for_selector('.sheet #ir-fact'); page.click('.sheet #ir-fact'); page.wait_for_selector('.sheet [name=consumo]')
+        check('Con dos meses cargados' in txt(page, '.sheet #fact-evo') and page.locator('.sheet #fact-evo svg').count() == 0, f'{label}: con un solo mes, pista en vez de gráfico')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        for k, v in antes.items():
+            check(get(page, k) == v, f'{label}: no cambia {k}')
+        check(get(page, 'meta')['schemaVersion'] == page.evaluate('SCHEMA_VERSION'), f'{label}: sin cambio de esquema')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Servicios mes a mes (v4.6): casos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("""(()=>{ const H=[]; for(let i=0;i<20;i++){ const y=2025+Math.floor(i/12), m=i%12; H.push({mesLabel:`${MESES[m]} ${y}`, detalle:{reales:{gb:1000+i}}}); }
+        const h0=hist; hist=H.reverse(); const s=servSerie('gb'); hist=h0; return {n:s.meses.length, prim:s.meses[0].mes, ult:s.meses.at(-1).mes}; })()""")
+    check(r['n'] == 12 and r['ult'] == '2026-08' and r['prim'] == '2025-09', f'hasta 12 meses, del último con datos hacia atrás (el mes abierto sin real no cuenta) {r}')
+    check(page.evaluate("hist.push({mesLabel:'cualquier cosa', detalle:{reales:{ga:1}}}); servSerie('ga').meses.length") == 5, 'un mes con nombre raro se ignora')
+    page.evaluate("PRIV.on=true")
+    bl = page.evaluate("servEvoBloque('ga')").replace('\xa0', ' ')
+    check('$ •••' in bl and '41.000' not in bl and '(montos ocultos)' in bl, 'con «Ocultar montos» no muestra cifras ni en la descripción')
+    page.evaluate("PRIV.on=false; config.gastos=config.gastos.filter(x=>x.categoria!=='servicios')")
+    check(page.evaluate("servCard()") == '', 'sin servicios no hay tarjeta')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3053,7 +3134,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, importar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

@@ -253,6 +253,20 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .rec-aviso .nudge-txt p strong{color:var(--text)}
 .rec-baja .link{padding:2px 0;font-size:12.5px}
 .rec-aviso .nudge-txt p+p{margin-top:6px}
+.serv-evo{margin:2px 0 4px}
+.serv-evo svg{width:100%;height:auto;display:block;overflow:visible}
+.serv-evo text{fill:var(--muted);font-size:11px;font-weight:600;font-family:inherit}
+.serv-evo .hit{cursor:pointer}
+.serv-evo .hit:hover{fill:color-mix(in srgb,var(--primary) 8%,transparent)}
+.serv-ley i.b{border:0;width:10px;height:10px;border-radius:3px;background:var(--primary);opacity:.8;vertical-align:-1px}
+.serv-ley i.c{border-top:2px solid var(--warn)}
+.serv-res .sube{color:var(--neg);font-weight:800}.serv-res .baja{color:var(--pos);font-weight:800}
+.serv-g{padding:12px 0;border-top:1px solid var(--border)}.serv-g:first-of-type{border-top:none;padding-top:0}
+.serv-g h4{margin:0 0 6px;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.serv-g h4 .link{font-size:12.5px;padding:2px 4px}
+.serv-fact{margin:0 0 12px;padding:10px 12px;border-radius:11px;background:color-mix(in srgb,var(--primary) 5%,var(--surface-2))}
+.serv-h{display:block;font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.serv-fact .serv-nota{margin:0}
 .rec-evo-nota{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
 .rec-neto{font-weight:800;font-size:13.5px;white-space:nowrap;flex:none}
 .arch-vacio{color:var(--muted);font-size:13.5px}.arch-vacio b{color:var(--text);display:block;margin-bottom:4px}.arch-vacio p{margin:0}
@@ -685,8 +699,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.5';
+const VERSION = '4.6';
 const CHANGELOG = [
+  {v:'4.6', fecha:'9 dic 2026', items:[
+    'Nuevo gráfico «Mes a mes» para cada servicio (luz, gas, agua, internet…): barras con lo que pagaste cada mes y, si cargaste los datos de la factura, una línea con el consumo.',
+    'Debajo ves el último costo y cuánto cambió contra el mes anterior, el consumo y el costo por unidad (por ejemplo, cuánto te salió cada kWh), calculado con tus propios datos.',
+    'Está en «Datos de la factura» de cada gasto y en el menú ⋮ › «Análisis del mes» › «Servicios mes a mes». Tocá una barra para ver el detalle de ese mes.'
+  ]},
   {v:'4.5', fecha:'8 dic 2026', items:[
     'Si el neto de tu último recibo es más bajo que el del recibo anterior (5 % o más) o que lo que anotaste en Ingresos para ese empleador, la app te lo avisa en el Resumen, con cuánto menos y contra qué.',
     'En «Recibos de sueldo», cada empleador muestra el mismo aviso debajo del gráfico, con «Abrir el recibo» para mirar el detalle (por ejemplo, si hubo menos guardias o un descuento nuevo).',
@@ -1471,11 +1490,12 @@ const traesTitulo = () => { const de=current?.traes?.de; return de ? 'Lo que te 
 /* Análisis del mes (v4.0, pedido de Gonzalo): lo que antes ocupaba el Resumen, ahora en una hoja aparte. */
 function sheetAnalisis(){
   const t=totals();
-  openSheet({title:'Análisis del mes', body:`<p class="sheet-note">Información extra de ${esc(current.mesLabel)}, por si la querés mirar.</p><div class="an-sheet">${ritmoCard(t)}${topCard(t)}${compCard(t)}${presCard(t)}</div>`,
+  openSheet({title:'Análisis del mes', body:`<p class="sheet-note">Información extra de ${esc(current.mesLabel)}, por si la querés mirar.</p><div class="an-sheet">${ritmoCard(t)}${topCard(t)}${compCard(t)}${servCard()}${presCard(t)}</div>`,
     actions:[{label:'Listo',primary:true,fn:()=>{}}]});
   const f=sheetActual?.form; if(!f) return;
   f.addEventListener('click',e=>{ const b=e.target.closest('[data-act]'); if(!b) return; e.preventDefault();
-    if(b.dataset.act==='simular') sheetSimular(); else if(b.dataset.act==='presupuesto') sheetPresupuesto(); });
+    if(b.dataset.act==='simular') sheetSimular(); else if(b.dataset.act==='presupuesto') sheetPresupuesto();
+    else if(b.dataset.act==='serv-fact'){ const id=b.dataset.id; if(current.gastos[id] && gastosDelMes().some(g=>g.id===id)) sheetFactura(id); else toast('Ese gasto no se paga este mes: la factura se carga el mes que toca'); } });
 }
 function sheetTraes(){
   const tr=current.traes, cu=(tr?.cuentas?.length? tr.cuentas : CUENTAS_BASE.map(x=>({...x, monto:''})));
@@ -3401,6 +3421,76 @@ function factBloque(x, s){
   const txt = (r||cli) ? [r, cli].filter(Boolean).join(' · ') : 'Período, consumo, número de cliente y vencimientos.';
   return `<div class="sug parc" id="fact-bloque"><span><b>Datos de la factura</b><br>${esc(txt)}</span><button type="button" class="link" id="ir-fact">${s.fact||x.cliente?'Ver o editar':'Cargar datos'}</button></div>`;
 }
+/* Consumo y costo por servicio (v4.6, ítem 28). Solo lee (sin cambio de esquema). Por mes: costo = hist[].detalle.facturas[id].monto
+   o, si ese mes no tiene factura, hist[].detalle.reales[id]; consumo = facturas[id].consumo. El mes abierto usa el real cargado y
+   current.gastos[id].fact. Rango: del primer al último mes con datos, como mucho SERV_EVO_MESES; los meses sin dato quedan vacíos.
+   «Costo por unidad» = costo ÷ consumo del mismo mes (cuenta con los datos del usuario, no con tarifas). */
+const SERV_EVO_MESES = 12;
+function servSerie(id){
+  const x=config.gastos.find(g=>g.id===id), by=new Map();
+  const put=(mesLabel, monto, f)=>{ const [m,y]=parseMes(mesLabel); if(m<0) return; const k=recIdxMes(y*12+m); if(by.has(k)) return;
+    const o={mes:k, monto:null, consumo:null, unidad:(f&&f.unidad)||''};
+    if(monto!=null && monto!=='' && isFinite(Number(monto)) && Number(monto)>0) o.monto=Number(monto);
+    if(f && f.consumo!=null && f.consumo!=='' && isFinite(Number(f.consumo)) && Number(f.consumo)>=0) o.consumo=Number(f.consumo);
+    if(o.monto!=null || o.consumo!=null) by.set(k, o); };
+  const st=current.gastos?.[id];
+  if(st) put(current.mesLabel, st.real, st.fact ? {...st.fact, unidad:x?.unidad} : null);
+  (hist||[]).forEach(h=>{ const d=h?.detalle||{}, f=d.facturas?.[id]; put(h?.mesLabel, f && f.monto!=null ? f.monto : d.reales?.[id], f && typeof f==='object' ? f : null); });
+  const ks=[...by.keys()].sort();
+  if(!ks.length) return {meses:[], costos:[], consumos:[], unidad:x?.unidad||''};
+  const fin=recMesIdx(ks[ks.length-1]), ini=Math.max(recMesIdx(ks[0]), fin-SERV_EVO_MESES+1), meses=[];
+  for(let i=ini;i<=fin;i++){ const k=recIdxMes(i); meses.push(by.get(k)||{mes:k, monto:null, consumo:null, unidad:''}); }
+  const unidad = x?.unidad || [...meses].reverse().find(o=>o.unidad)?.unidad || '';
+  return {meses, costos:meses.filter(o=>o.monto!=null), consumos:meses.filter(o=>o.consumo!=null), unidad};
+}
+const servUnit = (n, u) => `${numStr(Math.round(n*10)/10)}${u?' '+u:''}`;
+function servVar(a, b, sube){ // sube: true si subir es malo (costo, consumo)
+  const p=recPct(a,b); if(p==null) return '';
+  if(p===0) return ' · igual';
+  return ` · <span class="${(p>0)===sube?'sube':'baja'}">${p>0?'▲':'▼'} ${numStr(Math.abs(p))} %</span>`;
+}
+function servEvoBloque(id, nombre){
+  const {meses, costos, consumos, unidad}=servSerie(id);
+  const nom=nombre || config.gastos.find(g=>g.id===id)?.nombre || '';
+  if(costos.length<2 && consumos.length<2) return meses.length ? `<p class="rec-evo-nota serv-nota">Con dos meses cargados vas a ver acá cómo cambian el costo${unidad?' y el consumo':''} de ${esc(nom)}.</p>` : '';
+  const conC=consumos.length>=2, W=320, H=150, L=6, R=6, T=24, B=20, pw=W-L-R, ph=H-T-B, n=meses.length, slot=pw/n, bw=Math.min(22, slot*.6);
+  const maxM=Math.max(1, ...costos.map(o=>o.monto)), maxC=Math.max(1, ...consumos.map(o=>o.consumo));
+  const X=i=> L+slot*(i+.5), YM=v=> T+(1-v/maxM)*ph, YC=v=> T+(1-v/maxC)*ph;
+  const grid=[.5,1].map(f=>`<line x1="${L}" x2="${W-R}" y1="${(T+(1-f)*ph).toFixed(1)}" y2="${(T+(1-f)*ph).toFixed(1)}" stroke="var(--muted)" stroke-opacity=".3" stroke-dasharray="3 4"/>`).join('')
+    + `<line x1="${L}" x2="${W-R}" y1="${T+ph}" y2="${T+ph}" stroke="var(--muted)" stroke-opacity=".45"/><text x="${L}" y="${T-8}">${compact(maxM)}</text>`
+    + (conC ? `<text x="${W-R}" y="${T-8}" text-anchor="end">${esc(servUnit(maxC, unidad))}</text>` : '');
+  const barras=meses.map((o,i)=>o.monto==null?'':`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${YM(o.monto).toFixed(1)}" width="${bw.toFixed(1)}" height="${(T+ph-YM(o.monto)).toFixed(1)}" rx="3" fill="var(--primary)" fill-opacity=".8"/>`).join('');
+  let d='', ab=false; if(conC) meses.forEach((o,i)=>{ if(o.consumo==null){ ab=false; return; } d+=`${ab?'L':'M'}${X(i).toFixed(1)} ${YC(o.consumo).toFixed(1)}`; ab=true; });
+  const linea = conC ? `<path d="${d}" fill="none" stroke="var(--warn)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`+meses.map((o,i)=>o.consumo==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${YC(o.consumo).toFixed(1)}" r="3.5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>`).join('') : '';
+  const iu=n-1, etq=[0, iu].concat(n>=7?[Math.round(iu/2)]:[]).filter((v,i,a)=>a.indexOf(v)===i).map(i=>`<text x="${X(i).toFixed(1)}" y="${H-4}" text-anchor="${n===1?'middle':i===0?'start':i===iu?'end':'middle'}">${esc(recMesCorto(meses[i].mes))}</text>`).join('');
+  const hits=meses.map((o,i)=>o.monto==null&&o.consumo==null?'':`<rect class="hit" data-serv-mes="${o.mes}" x="${(L+slot*i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${ph}" fill="transparent"><title>${esc(recMesTxt(o.mes))}: ${o.monto!=null?money(o.monto):'sin monto'}${o.consumo!=null?' · '+esc(servUnit(o.consumo, unidad)):''}</title></rect>`).join('');
+  const p=[];
+  if(costos.length){ const u=costos[costos.length-1], a=costos.length>1?costos[costos.length-2]:null, prom=costos.reduce((s,o)=>s+o.monto,0)/costos.length;
+    p.push(`Último costo: <b>${money(u.monto)}</b> (${esc(recMesCorto(u.mes))})${a?servVar(u.monto,a.monto,true)+' vs '+esc(recMesCorto(a.mes)):''}${costos.length>1?` · promedio ${money(Math.round(prom))}`:''}`); }
+  if(consumos.length){ const u=consumos[consumos.length-1], a=consumos.length>1?consumos[consumos.length-2]:null;
+    p.push(`Consumo: <b>${esc(servUnit(u.consumo, unidad))}</b> (${esc(recMesCorto(u.mes))})${a?servVar(u.consumo,a.consumo,true)+' vs '+esc(recMesCorto(a.mes)):''}`); }
+  const pu=meses.filter(o=>o.monto!=null && o.consumo>0);
+  if(pu.length){ const u=pu[pu.length-1], a=pu.length>1?pu[pu.length-2]:null, cu=o=>o.monto/o.consumo;
+    p.push(`Costo por ${esc(unidad||'unidad')}: <b>${money(Math.round(cu(u)*100)/100)}</b>${a?` (antes ${money(Math.round(cu(a)*100)/100)}${servVar(cu(u),cu(a),true)})`:''}`); }
+  const aria=`${nom}, de ${recMesTxt(meses[0].mes)} a ${recMesTxt(meses[iu].mes)}: `+meses.filter(o=>o.monto!=null||o.consumo!=null).map(o=>`${recMesCorto(o.mes)} ${o.monto!=null?moneyReal(o.monto):'sin monto'}${o.consumo!=null?' y '+servUnit(o.consumo, unidad):''}`).join('; ')+'.';
+  return `<div class="serv-evo" data-serv-evo="${esc(id)}"><div class="rec-evo-ley serv-ley"><span><i class="b"></i>Costo</span>${conC?`<span><i class="c"></i>Consumo${unidad?' ('+esc(unidad)+')':''}</span>`:''}</div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(PRIV.on?`${nom}: costo y consumo por mes (montos ocultos).`:aria)}">${grid}${barras}${linea}${etq}${hits}</svg>
+    <p class="rec-evo-res serv-res">${p.join('<br>')}</p></div>`;
+}
+// Tocar una barra (celular: no hay «title» al pasar el mouse) muestra el detalle de ese mes abajo.
+document.addEventListener('click',e=>{ const h=e.target.closest?.('[data-serv-mes]'); if(h) toast(h.querySelector('title')?.textContent||''); });
+function servCandidatos(){
+  const conFact=new Set(); (hist||[]).forEach(h=>Object.keys(h?.detalle?.facturas||{}).forEach(k=>conFact.add(k)));
+  return config.gastos.filter(x=>x.categoria==='servicios' || x.unidad || conFact.has(x.id) || current.gastos?.[x.id]?.fact)
+    .sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
+}
+function servCard(){
+  const l=servCandidatos(); if(!l.length) return '';
+  const bl=l.map(x=>({x, h:servEvoBloque(x.id, x.nombre)})).filter(o=>o.h && !o.h.includes('serv-nota'));
+  const cuerpo = bl.length ? bl.map(o=>`<section class="serv-g" data-key="sv-${esc(o.x.id)}"><h4>${esc(o.x.nombre)}<button type="button" class="link" data-act="serv-fact" data-id="${esc(o.x.id)}" aria-label="Datos de la factura de ${esc(o.x.nombre)}">Factura</button></h4>${o.h}</section>`).join('')
+    : `<p class="sheet-note" style="margin:0">Cuando cierres dos meses con el monto de tus servicios (luz, gas, agua…), acá vas a ver cómo cambian. Si además cargás el consumo en «Datos de la factura», también ves cuánto te sale cada unidad.</p>`;
+  return `<div class="card serv" data-key="serv"><div class="card-h"><div><h2>Servicios mes a mes</h2><div class="sub">Costo${bl.some(o=>o.h.includes('class="c"'))?' y consumo':''} de los últimos meses</div></div></div>${cuerpo}</div>`;
+}
 function sheetFactura(id){
   const x=config.gastos.find(g=>g.id===id), st=current.gastos[id]; if(!x || !st) return;
   const f=st.fact||{}, pv=factPrevia(id);
@@ -3429,6 +3519,7 @@ function sheetFactura(id){
   const fecha=(n,l)=>`<div class="field"><label>${l}</label><input class="inp" type="date" name="${n}" value="${esc(f[n]||'')}"></div>`;
   openSheet({title:`Factura de ${esc(x.nombre)}`, actions:[{label:'Volver',cls:'ghost',fn:()=>{ sheetGasto(id); }},{label:'Guardar',primary:true,fn:guardar}], body:`
     <p class="sheet-note">Lo que dice la factura de ${esc(current.mesLabel)}. Todo es opcional. El número de cliente y la unidad quedan para los meses que vienen.</p>
+    ${(b=>b?`<div class="serv-fact" id="fact-evo"><b class="serv-h">Mes a mes</b>${b}</div>`:'')(servEvoBloque(id, x.nombre))}
     <div class="fields">
       <div class="field full"><label>Número de cliente</label><input class="inp" name="cliente" value="${esc(x.cliente||'')}" maxlength="40" autocomplete="off" placeholder="Opcional"></div>
       ${fecha('desde','Período desde')}${fecha('hasta','Período hasta')}
