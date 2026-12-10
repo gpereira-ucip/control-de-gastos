@@ -3235,6 +3235,28 @@ def tickets(b):
     check('no deja guardar archivos' in page.inner_text('.sheet #adj-bloque') and page.locator('.sheet #adj-file').count() == 0, 'sin IndexedDB lo explica y no ofrece adjuntar ticket')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def facturas_serv(b):
+    print('\n== Facturas de servicios por enlace (v4.7.1)')
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    def g(i, n, m, c='servicios'): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    gs = [g('gx', 'Gastos mensuales del Garrahan', 0, 'otros'), g('ga', 'Gas', 100000), g('tm', 'Telefonía Móvil', 50000), g('lz', 'Luz', 100000)]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 1000000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}, 'ajusteDic26': 'si'},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {x['id']: {'real': '', 'pagado': False} for x in gs}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.7', 'vistoNovedades': ['4.7'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796100000000, 'base': 0, 'pospuesto': None}}}
+    def doc(clave, pesos, **kw): return {'id': f'2026-12-{clave}', 'mes': '2026-12', 'clave': clave, 'concepto': clave, 'cuenta': 'Prueba', 'pesos': pesos, 'usd': 0, 'percepcion': 0, 'vence': '2026-12-18', 'fuente': 'Prueba', **kw}
+    paq = {'v': 1, 'titulo': 'Facturas de prueba', 'fechaPago': '2026-12-02', 'pagados': [],
+           'docs': [doc('gas', 55003.08, pagado=True), doc('movil', 41234.5, pagado=True, fechaPago='2026-12-05'), doc('luz', 30000)]}
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha='2026-12-10T10:00:00')
+    page.goto(paquete_url(paq)); page.reload(); page.wait_for_selector('.sheet .paq-l')
+    lis = page.evaluate("[...document.querySelectorAll('.sheet .paq-l li')].map(l=>l.innerText.replace(/\\u00a0/g,' '))")
+    check(any(l.startswith('Gas') and '$ 55.003,08' in l and 'pagado' in l for l in lis) and any('Telefonía Móvil' in l for l in lis) and any(l.startswith('Luz') and 'pagado' not in l for l in lis) and not any('Garrahan' in l or 'no encontré' in l for l in lis), f'gas, móvil y luz con su gasto (no «Gastos…») {lis}')
+    page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+    c = get(page, 'current')['gastos']
+    check(c['ga']['real'] == 55003.08 and c['ga']['pagado'] is True and c['ga']['fechaPago'] == '2026-12-10', f'gas: monto real y pagado (sin fecha → hoy) {c["ga"]}')
+    check(c['tm']['real'] == 41234.5 and c['tm']['pagado'] is True and c['tm']['fechaPago'] == '2026-12-05', f'móvil: monto real y fecha de pago del documento {c["tm"]}')
+    check(c['lz']['real'] == 30000 and c['lz']['pagado'] is False and c['gx']['real'] == '' and c['gx']['pagado'] is False, f'luz sin pagar y «Gastos mensuales del Garrahan» intacto {c["lz"]} {c["gx"]}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3254,7 +3276,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

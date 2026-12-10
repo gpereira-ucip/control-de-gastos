@@ -701,8 +701,12 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.7';
+const VERSION = '4.7.1';
 const CHANGELOG = [
+  {v:'4.7.1', fecha:'10 dic 2026', items:[
+    'Las facturas de servicios que llegan por correo (gas de Metrogas, telefonía móvil y luz) ahora pasan con su monto real al gasto fijo, igual que las tarjetas, las expensas y el colegio.',
+    'Si la factura ya está paga, queda tildada con su monto real, así el «Dinero disponible» refleja lo que gastaste de verdad.'
+  ]},
   {v:'4.7', fecha:'10 dic 2026', items:[
     'Ahora podés guardar el ticket de cada gasto variable: en «Movimientos» tocá el gasto y elegí «Adjuntar ticket» (foto o PDF). Se guarda al instante en este dispositivo.',
     'La fila del movimiento muestra un clip con la cantidad de tickets, y desde la hoja los ves en el visor, los descargás («2026-12 Ticket Supermercado.jpg») o los quitás con Deshacer.',
@@ -1324,7 +1328,9 @@ async function nubeSubir(){
   finally{ NUBE.subiendo=false; }
 }
 /* Documentos del mes */
-const DOC_GASTO={'mc-nacion':/mastercard.*naci[oó]n/i,'visa-nacion':/visa.*naci[oó]n/i,'mc-ciudad':/mastercard.*ciudad/i,'visa-ciudad':/visa.*ciudad/i,'expensas':/expensas/i,'colegio':/colegio|english/i};
+const DOC_GASTO={'mc-nacion':/mastercard.*naci[oó]n/i,'visa-nacion':/visa.*naci[oó]n/i,'mc-ciudad':/mastercard.*ciudad/i,'visa-ciudad':/visa.*ciudad/i,'expensas':/expensas/i,'colegio':/colegio|english/i,
+  /* v4.7.1: facturas de servicios (pedido de Gonzalo, 10/12/2026). «gas» no toma «Gastos…». */
+  'gas':/(^|[^a-záéíóúñ])gas($|[^a-záéíóúñ])|metrogas/i,'movil':/telefon|m[oó]vil|movistar|celular/i,'luz':/(^|[^a-záéíóúñ])luz($|[^a-záéíóúñ])|edenor|edesur/i};
 const DOC_TARJ={'mc-nacion':0,'visa-nacion':1,'mc-ciudad':2,'visa-ciudad':3};
 const money2 = n => PRIV.on ? OCULTO : new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
 const usdTxt = n => PRIV.on ? OCULTO : 'U$S '+new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
@@ -1421,11 +1427,11 @@ function quitarHash(){ try{ history.replaceState(null,'',location.pathname+locat
 const buscaItem = (lista, b) => { const q=normTxt(b); return q ? lista.find(x=>normTxt(x.nombre).includes(q)) : null; };
 function paqDocs(p){ return (Array.isArray(p.docs)?p.docs:[]).filter(d=>d && typeof d.id==='string' && DOC_GASTO[d.clave] && /^\d{4}-\d{2}$/.test(d.mes||''))
   .map(d=>({id:d.id, mes:d.mes, clave:d.clave, concepto:String(d.concepto||d.clave), cuenta:String(d.cuenta||''), pesos:docNum(d.pesos), usd:docNum(d.usd), percepcion:docNum(d.percepcion),
-    vence:/^\d{4}-\d{2}-\d{2}$/.test(d.vence||'')?d.vence:'', fuente:String(d.fuente||''), cargado:String(d.cargado||''), ...(d.pdf && typeof d.pdf.url==='string' && d.pdf.url.startsWith('https://')?{pdf:{url:d.pdf.url, nombre:String(d.pdf.nombre||'')}}:{})})); }
+    vence:/^\d{4}-\d{2}-\d{2}$/.test(d.vence||'')?d.vence:'', fuente:String(d.fuente||''), cargado:String(d.cargado||''), ...(d.pagado===true?{pagado:true}:{}), ...(/^\d{4}-\d{2}-\d{2}$/.test(d.fechaPago||'')?{fechaPago:d.fechaPago}:{}), ...(d.pdf && typeof d.pdf.url==='string' && d.pdf.url.startsWith('https://')?{pdf:{url:d.pdf.url, nombre:String(d.pdf.nombre||'')}}:{})})); }
 function paqueteLineas(p){
   const mk=mesClave(), pag=Array.isArray(p.pagados)?p.pagados:[], l=[], porId={};
   paqDocs(p).filter(d=>d.mes===mk).forEach(d=>{ const g=docGasto(d);
-    const o={t:`${g?g.nombre:d.concepto}`, d:`este mes ${money2(docAPagar(d))}${d.usd>0?' + '+usdTxt(d.usd):''}${pag.includes(d.clave)?' · pagado':''}`, ok:!!g}; l.push(o); if(g) porId[g.id]=o; });
+    const o={t:`${g?g.nombre:d.concepto}`, d:`este mes ${money2(docAPagar(d))}${d.usd>0?' + '+usdTxt(d.usd):''}${pag.includes(d.clave)||d.pagado?' · pagado':''}`, ok:!!g}; l.push(o); if(g) porId[g.id]=o; });
   (Array.isArray(p.cambios)?p.cambios:[]).forEach(c=>{ const x=buscaItem(c.t==='i'?config.ingresos:config.gastos, c.busca); if(!x) return; const ps=[];
     if(c.nombre && c.nombre!==x.nombre) ps.push(`pasa a llamarse «${c.nombre}»`);
     if(c.estimado!=null && Number(c.estimado)!==Number(x.estimado)) ps.push(`estimado ${money(c.estimado)}`);
@@ -1457,7 +1463,7 @@ async function aplicarPaquete(p){
   if(p.limpiarNotas) config.gastos.concat(config.ingresos).forEach(x=>{ if(NOTA_VACIA.test(x.nota||'')) x.nota=''; });
   let n=0;
   docs.filter(d=>d.mes===mk).forEach(d=>{ if(docUsar(d)) n++; const g=docGasto(d), st=g&&current.gastos[g.id];
-    if(st && pag.includes(d.clave)){ marcarPago(st,true); st.fechaPago=/^\d{4}-\d{2}-\d{2}$/.test(p.fechaPago||'')?p.fechaPago:(st.fechaPago||todayISO()); } });
+    if(st && (pag.includes(d.clave) || d.pagado)){ marcarPago(st,true); st.fechaPago=d.fechaPago || (pag.includes(d.clave) && /^\d{4}-\d{2}-\d{2}$/.test(p.fechaPago||'') ? p.fechaPago : (st.fechaPago||todayISO())); } });
   await saveAll(); render();
   toast(n ? `Listo: ${n} monto${n>1?'s':''} de tus resúmenes cargado${n>1?'s':''}` : 'Listo: cambios aplicados', async()=>{
     const c=JSON.parse(await storeGet('antes-de-paquete')||'null'); if(!c){ toast('Ya no se puede deshacer'); return; }
