@@ -3115,6 +3115,126 @@ def servicios(b):
     check(page.evaluate("servCard()") == '', 'sin servicios no hay tarjeta')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def tickets(b):
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    mov = lambda page, i: next(m for m in get(page, 'current')['movimientos'] if m['id'] == i)
+    PDF = {'name': 'ticket-super.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n% ticket inventado para pruebas\n' * 40}
+    PNG = {'name': 'foto-nafta.png', 'mimeType': 'image/png', 'buffer': bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000') + b'\0' * 3000}
+    gs = [{'id': 'ga', 'nombre': 'Luz de prueba', 'estimado': 30000, 'categoria': 'servicios', 'vence': 20, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}]
+    movs = [{'id': 'm1', 'desc': 'Supermercado de prueba', 'monto': 45000, 'categoria': 'comida', 'fecha': '2026-11-12', 'ts': 1},
+            {'id': 'm2', 'desc': 'Nafta de prueba', 'monto': 30000, 'categoria': 'transporte', 'fecha': '2026-11-14', 'ts': 2, 'adj': [{'nombre': 'sin id'}]},
+            {'id': 'm3', 'desc': 'Farmacia de prueba', 'monto': 12000, 'categoria': 'salud', 'fecha': '2026-11-10', 'ts': 3, 'adj': [{'id': 'yy', 'nombre': 'viejo.jpg', 'tipo': 'image/jpeg', 'tam': 4096, 'fecha': 'mal'}]}]
+    hist = [{'mesLabel': 'Octubre 2026', 'ingresos': 500000, 'gastos': 100000, 'ahorro': 400000, 'guardado': '2026-11-01T10:00:00Z',
+             'detalle': {'porCat': {'comida': 1}, 'fijos': 1, 'variables': 1, 'pagados': 0, 'items': 1,
+                         'adjuntos': {'m-viejo': {'nombre': 'Ticket · Supermercado de prueba', 'mov': True, 'l': [{'id': 'hx', 'nombre': 'octubre.pdf', 'tipo': 'application/pdf', 'tam': 1000, 'fecha': '2026-10-20'}]}}}}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': hist,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.6', 'vistoNovedades': ['4.6'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'tickets {w} {theme}'
+        print(f'\n== Tickets de movimientos (v4.7, ítem 30) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        c = get(page, 'current')['movimientos']
+        check('adj' not in c[1] and c[2].get('adj') == [{'id': 'yy', 'nombre': 'viejo.jpg', 'tipo': 'image/jpeg', 'tam': 4096, 'fecha': '2026-11-15'}] and 'adj' not in c[0], f'{label}: referencias inválidas se limpian {c}')
+        check([m['monto'] for m in c] == [45000, 30000, 12000] and get(page, 'meta')['schemaVersion'] == page.evaluate('SCHEMA_VERSION') == 5, f'{label}: datos y esquema intactos')
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        check(page.locator('#app .mov-pista').count() == 0, f'{label}: sin pista si ya hay algún ticket')
+        check(page.get_attribute('#app [data-key=m-m3] .tag[title="Con ticket"]', 'title') == 'Con ticket' and page.locator('#app [data-key=m-m1] .tag[title]').count() == 0, f'{label}: clip solo en el que tiene ticket')
+        page.click('#app .row-main[data-act=mov-ver][data-id=m3]'); page.wait_for_selector('.sheet [data-adj-ver]')
+        page.click('.sheet [data-adj-ver]'); page.wait_for_timeout(200)
+        check('no está en este dispositivo' in txt(page, '.sheet #adj-msg'), f'{label}: avisa si el ticket no está en el dispositivo')
+        page.keyboard.press('Escape'); page.wait_for_timeout(120)
+        # con teclado: Enter sobre la fila abre la hoja
+        page.focus('#app .row-main[data-act=mov-ver][data-id=m1]'); page.keyboard.press('Enter'); page.wait_for_selector('.sheet #adj-bloque')
+        sh = txt(page, '.sheet')
+        check(txt(page, '#sheet-title') == 'Supermercado de prueba' and '$ 45.000' in sh and 'Comida' in sh and 'Adjuntar ticket' in sh and 'ticket de esta compra' in sh and 'Tickets' in sh, f'{label}: hoja del movimiento con monto, fecha, categoría y «Adjuntar ticket» ({sh[:160]!r})')
+        page.set_input_files('.sheet #adj-file', files=[{'name': 'notas.txt', 'mimeType': 'text/plain', 'buffer': b'hola'}]); page.wait_for_timeout(200)
+        check('Elegí una foto o un PDF' in txt(page, '.sheet #adj-msg') and 'adj' not in mov(page, 'm1'), f'{label}: rechaza otro tipo')
+        page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400)
+        a = mov(page, 'm1').get('adj', [])
+        check(len(a) == 1 and a[0]['nombre'] == 'ticket-super.pdf' and a[0]['fecha'] == '2026-11-15' and a[0]['tam'] == len(PDF['buffer']), f'{label}: referencia en el movimiento {a}')
+        check(page.evaluate(ADJ_READ, a[0]['id']) == {'nombre': 'ticket-super.pdf', 'tipo': 'application/pdf', 'n': len(PDF['buffer']), 'gasto': 'm-m1'}, f'{label}: archivo en IndexedDB con gasto m-m1')
+        check('Ticket adjuntado' in txt(page, '#toast') and 'ticket-super.pdf' in txt(page, '.sheet .adj-list') and page.evaluate("document.activeElement && document.activeElement.dataset.adjVer") == a[0]['id'], f'{label}: aviso, lista y foco en «Ver»')
+        check([m['monto'] for m in get(page, 'current')['movimientos']] == [45000, 30000, 12000] and len(get(page, 'current')['movimientos']) == 3, f'{label}: adjuntar no cambia montos')
+        page.click('#toast-undo'); page.wait_for_timeout(400)
+        check('adj' not in mov(page, 'm1') and page.evaluate(ADJ_READ, a[0]['id']) is None and page.locator('.sheet .adj-list').count() == 0, f'{label}: Deshacer el adjunto')
+        page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400)
+        page.set_input_files('.sheet #adj-file', files=[PNG]); page.wait_for_timeout(400)
+        a = mov(page, 'm1')['adj']
+        check([x['nombre'] for x in a] == ['ticket-super.pdf', 'foto-nafta.png'] and 'Adjuntar otro' in txt(page, '.sheet .adj-add'), f'{label}: dos tickets')
+        page.click(f'.sheet [data-adj-ver="{a[0]["id"]}"]'); page.wait_for_selector('.sheet .vis')
+        check(txt(page, '#sheet-title') == 'Comprobante de Ticket · Supermercado de prueba', f'{label}: visor ({txt(page, "#sheet-title")!r})')
+        with page.expect_download() as dl:
+            page.click('.sheet .actions button:has-text("Descargar")')
+        check(dl.value.suggested_filename == '2026-11 Ticket Supermercado de prueba.pdf', f'{label}: descarga ordenada ({dl.value.suggested_filename})')
+        page.click('.sheet .actions button:has-text("Volver")'); page.wait_for_selector('.sheet #adj-bloque'); page.wait_for_timeout(150)
+        check(txt(page, '#sheet-title') == 'Supermercado de prueba' and page.evaluate("document.activeElement && document.activeElement.dataset.adjVer") == a[0]['id'], f'{label}: Volver a la hoja del movimiento con el foco en el mismo')
+        page.mouse.move(5, 5); page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja del movimiento {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'tickets-hoja-{w}-{theme}.png'))
+        page.click(f'.sheet [data-adj-quitar="{a[1]["id"]}"]'); page.wait_for_timeout(300)
+        check([x['nombre'] for x in mov(page, 'm1')['adj']] == ['ticket-super.pdf'] and 'Ticket quitado' in txt(page, '#toast'), f'{label}: Quitar')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check([x['nombre'] for x in mov(page, 'm1')['adj']] == ['ticket-super.pdf', 'foto-nafta.png'] and 'Ticket recuperado' in txt(page, '#toast'), f'{label}: Deshacer el quitar')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        check(page.get_attribute('#app [data-key=m-m1] .tag[title="2 tickets"]', 'title') == '2 tickets', f'{label}: la fila muestra el clip con 2')
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'tickets-lista-{w}-{theme}.png'), full_page=True)
+        # archivo de comprobantes: tickets del mes y del historial, agrupados por descripción
+        arch = page.evaluate("archivoAdj().map(e=>[e.gid, e.gasto, e.mk, e.a.nombre])")
+        sup = [e for e in arch if e[1] == 'Ticket · Supermercado de prueba']
+        check(len(sup) == 3 and len({e[0] for e in sup}) == 1 and sorted(e[2] for e in sup) == ['2026-10', '2026-11', '2026-11'], f'{label}: archivo junta tickets del mes y del historial por descripción {arch}')
+        page.evaluate("sheetComprobantes()"); page.wait_for_selector('.sheet #arch-lista')
+        page.fill('.sheet #arch-q', 'ticket super'); page.wait_for_timeout(150)
+        check(txt(page, '.sheet #arch-res') == '3 de 4' and 'Ticket · Supermercado de prueba' in txt(page, '.sheet #arch-lista'), f'{label}: buscador encuentra los tickets ({txt(page, ".sheet #arch-res")!r})')
+        page.fill('.sheet #arch-q', ''); page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # borrar el movimiento: el archivo se borra recién al vencer el Deshacer; Deshacer lo devuelve con sus tickets
+        page.click('#app [data-act=del-mov][data-id=m1]'); page.wait_for_timeout(300)
+        check(page.evaluate(ADJ_READ, a[0]['id']) is not None, f'{label}: al borrar, el archivo sigue mientras se puede deshacer')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(len(mov(page, 'm1')['adj']) == 2, f'{label}: Deshacer el borrado devuelve los tickets')
+        if w == 390:
+            page.click('#app [data-act=del-mov][data-id=m1]'); page.wait_for_timeout(8300)
+            check(page.evaluate(ADJ_READ, a[0]['id']) is None and page.evaluate(ADJ_READ, a[1]['id']) is None, f'{label}: borrado el movimiento, al vencer el Deshacer se borran sus archivos')
+            page.click('#toast-undo') if page.locator('#toast-undo:visible').count() else None
+            page.evaluate("current.movimientos.push({id:'m1', desc:'Supermercado de prueba', monto:45000, categoria:'comida', fecha:'2026-11-12', ts:1}); saveAll().then(render)"); page.wait_for_timeout(200)
+            page.click('#app .row-main[data-act=mov-ver][data-id=m1]'); page.wait_for_selector('.sheet #adj-file')
+            page.set_input_files('.sheet #adj-file', files=[PDF]); page.wait_for_timeout(400); page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        ids = [x['id'] for x in mov(page, 'm1')['adj']]
+        page.reload(); page.wait_for_selector('.hero')
+        check([x['id'] for x in mov(page, 'm1')['adj']] == ids and all(page.evaluate(ADJ_READ, i) for i in ids), f'{label}: se recuerda al recargar')
+        # repetir no copia los tickets
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        page.click('#app [data-act=rep-mov][data-id=m1]'); page.wait_for_timeout(300)
+        nuevo = get(page, 'current')['movimientos'][-1]
+        check(nuevo['desc'] == 'Supermercado de prueba' and 'adj' not in nuevo, f'{label}: «Repetir» no copia los tickets')
+        page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        h0 = get(page, 'history')[0]['detalle'].get('adjuntos', {})
+        check(set(h0) == {'m-m1', 'm-m3'} and h0['m-m1']['nombre'] == 'Ticket · Supermercado de prueba' and [x['id'] for x in h0['m-m1']['l']] == ids, f'{label}: al cerrar el mes los tickets quedan en el historial {list(h0)}')
+        check(get(page, 'current')['movimientos'] == [] and page.evaluate(ADJ_READ, ids[0]) is not None, f'{label}: mes nuevo sin movimientos y el archivo se conserva')
+        check(len([e for e in page.evaluate("archivoAdj().map(e=>e.gasto)") if e == 'Ticket · Supermercado de prueba']) == len(ids) + 1, f'{label}: siguen en el archivo después de cerrar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Tickets: pista y sin IndexedDB')
+    seed2 = {**seed, 'current': {**seed['current'], 'movimientos': movs[:1]}, 'history': []}
+    ctx, page, errs = new_page(b, 390, 844, seed=seed2, fecha=F)
+    page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+    check('Tocá un movimiento para guardar la foto del ticket' in txt(page, '#app .mov-pista'), 'pista si no hay tickets')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx = b.new_context(viewport={'width': 390, 'height': 844})
+    ctx.add_init_script("Object.defineProperty(window, 'indexedDB', {get(){ return undefined; }})")
+    page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(URL); page.wait_for_selector('.hero')
+    page.evaluate("current.movimientos.push({id:'mz', desc:'Kiosco', monto:1000, categoria:'comida', fecha:todayISO(), ts:1}); render()")
+    page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+    page.click('#app .row-main[data-act=mov-ver][data-id=mz]'); page.wait_for_selector('.sheet #adj-bloque')
+    check('no deja guardar archivos' in page.inner_text('.sheet #adj-bloque') and page.locator('.sheet #adj-file').count() == 0, 'sin IndexedDB lo explica y no ofrece adjuntar ticket')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3134,7 +3254,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

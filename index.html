@@ -419,6 +419,8 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .menu-item small{display:block;font-weight:500;color:var(--muted);font-size:12.5px}
 .menu-item .ic{width:36px;height:36px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center;flex:none}
 .menu-item .ic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mov-pista{font-size:12.5px;color:var(--muted);margin:-2px 2px 10px}
+.mov-det{margin-bottom:12px}
 .summary-box{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .summary-box div{display:flex;justify-content:space-between}
 .summary-box b{font-weight:800}
@@ -699,8 +701,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.6';
+const VERSION = '4.7';
 const CHANGELOG = [
+  {v:'4.7', fecha:'10 dic 2026', items:[
+    'Ahora podés guardar el ticket de cada gasto variable: en «Movimientos» tocá el gasto y elegí «Adjuntar ticket» (foto o PDF). Se guarda al instante en este dispositivo.',
+    'La fila del movimiento muestra un clip con la cantidad de tickets, y desde la hoja los ves en el visor, los descargás («2026-12 Ticket Supermercado.jpg») o los quitás con Deshacer.',
+    'Al cerrar el mes, los tickets quedan en el «Archivo de comprobantes» agrupados por descripción (por ejemplo, «Ticket · Supermercado»), junto con los de los gastos fijos.'
+  ]},
   {v:'4.6', fecha:'9 dic 2026', items:[
     'Nuevo gráfico «Mes a mes» para cada servicio (luz, gas, agua, internet…): barras con lo que pagaste cada mes y, si cargaste los datos de la factura, una línea con el consumo.',
     'Debajo ves el último costo y cuánto cambió contra el mes anterior, el consumo y el costo por unidad (por ejemplo, cuánto te salió cada kWh), calculado con tus propios datos.',
@@ -1559,6 +1566,7 @@ function normalize(){
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
   Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); limpiarFact(st); });
+  if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object') limpiarAdj(m); });
   limpiarAhorro(current);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; });
   if(!Array.isArray(hist)) hist=[];
@@ -1804,22 +1812,24 @@ const adjDel = id => adjOp('readwrite', os=>os.delete(id));
 function adjEnUso(aid){
   if((config?.recibos||[]).some(r=>adjDe(r).some(a=>a.id===aid))) return true;
   if(Object.values(current?.gastos||{}).some(st=>adjDe(st).some(a=>a.id===aid))) return true;
+  if((current?.movimientos||[]).some(m=>adjDe(m).some(a=>a.id===aid))) return true;
   return (hist||[]).some(h=>Object.values(h?.detalle?.adjuntos||{}).some(g=>Array.isArray(g?.l) && g.l.some(a=>a.id===aid)));
 }
 // Al quitar (o borrar un gasto) el archivo se borra recién cuando ya no se puede deshacer.
 function adjPurgarLuego(ids){ if(!ids.length) return; setTimeout(()=>{ ids.forEach(i=>{ if(!adjEnUso(i)) adjDel(i); }); }, UNDO_MS+1500); }
 function adjDelMes(){
   const out={}; gastosDelMes().forEach(x=>{ const l=adjDe(current.gastos[x.id]); if(l.length) out[x.id]={nombre:x.nombre, l:l.map(a=>({...a}))}; });
+  (current.movimientos||[]).forEach(m=>{ const l=adjDe(m); if(l.length) out['m-'+m.id]={nombre:'Ticket · '+m.desc, mov:true, l:l.map(a=>({...a}))}; });
   return Object.keys(out).length ? out : undefined;
 }
 const esPDF = (tipo, nombre) => tipo==='application/pdf' || /\.pdf$/i.test(nombre||'');
 const tamTxt = n => n>=1048576 ? `${(n/1048576).toFixed(1).replace('.',',')} MB` : `${Math.max(1,Math.round(n/1024))} KB`;
-function adjBloque(x, s){
+function adjBloque(x, s, op={}){
   const l=adjDe(s);
   if(!adjDisponible()) return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>Comprobantes</b><span>Este navegador no deja guardar archivos dentro de la app${l.length?` (hay ${l.length} anotado${l.length>1?'s':''} desde otro lado)`:''}. Probá abriéndola en Chrome o instalada.</span></div></div>`;
-  return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>Comprobantes</b><span>Foto o PDF del pago de este mes. Se guarda al instante en este dispositivo.</span></div>
-    ${l.length?`<ul class="adj-list" aria-label="Comprobantes de ${esc(x.nombre)}">${l.map(a=>`<li data-adj="${esc(a.id)}">${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)} · ${esc(fechaCorta(a.fecha))}</small></span><button type="button" class="link" data-adj-ver="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-adj-quitar="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>`:''}
-    <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':'Adjuntar comprobante'}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label>
+  return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>${op.titulo||'Comprobantes'}</b><span>${op.texto||'Foto o PDF del pago de este mes. Se guarda al instante en este dispositivo.'}</span></div>
+    ${l.length?`<ul class="adj-list" aria-label="${op.titulo||'Comprobantes'} de ${esc(x.nombre)}">${l.map(a=>`<li data-adj="${esc(a.id)}">${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)} · ${esc(fechaCorta(a.fecha))}</small></span><button type="button" class="link" data-adj-ver="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-adj-quitar="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>`:''}
+    <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':(op.add||'Adjuntar comprobante')}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label>
     <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p></div>`;
 }
 function adjRefrescar(form, id, foco){
@@ -1834,7 +1844,7 @@ function adjMsg(form, t, err){ const m=form.querySelector('#adj-msg'); if(m){ m.
 function adjNombreDescarga(r, gastoNombre, mk){
   const mes = /^\d{4}-\d{2}$/.test(mk||'') ? mk : /^\d{4}-\d{2}/.test(r.fecha||'') ? r.fecha.slice(0,7) : (([m,y])=>`${y}-${String(m+1).padStart(2,'0')}`)(mesCal());
   const ext = esPDF(r.tipo,r.nombre) ? 'pdf' : (String(r.nombre||'').match(/\.([a-z0-9]{2,4})$/i)?.[1] || (r.tipo||'').split('/')[1] || 'jpg').toLowerCase().replace('jpeg','jpg');
-  const base = String(gastoNombre||r.nombre||'comprobante').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60) || 'comprobante';
+  const base = String(gastoNombre||r.nombre||'comprobante').replace(/\s*·\s*/g,' ').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60) || 'comprobante';
   return `${mes} ${base}.${ext}`;
 }
 /* Visor dentro de la app (v3.3, ítem 24): fotos con zoom y PDF. */
@@ -2284,7 +2294,10 @@ function archivoAdj(){
       mk: m>=0 ? `${y}-${String(m+1).padStart(2,'0')}` : ''});
   };
   Object.entries(current?.gastos||{}).forEach(([gid,st])=>{ const x=config.gastos.find(g=>g.id===gid); adjDe(st).forEach(a=>add(gid, x?.nombre||'Gasto borrado', a, current.mesLabel, true)); });
-  (hist||[]).forEach(h=>Object.entries(h?.detalle?.adjuntos||{}).forEach(([gid,g])=>{ if(Array.isArray(g?.l)) g.l.forEach(a=>add(gid, config.gastos.find(q=>q.id===gid)?.nombre || g.nombre, a, h?.mesLabel, false)); }));
+  (current?.movimientos||[]).forEach(m=>adjDe(m).forEach(a=>add(movGrupo(m.desc), 'Ticket · '+m.desc, a, current.mesLabel, true)));
+  (hist||[]).forEach(h=>Object.entries(h?.detalle?.adjuntos||{}).forEach(([gid,g])=>{ if(!Array.isArray(g?.l)) return;
+    if(/^m-/.test(gid)){ const d=String(g.nombre||'Ticket').replace(/^Ticket · /,''); g.l.forEach(a=>add(movGrupo(d), 'Ticket · '+d, a, h?.mesLabel, false)); return; }
+    g.l.forEach(a=>add(gid, config.gastos.find(q=>q.id===gid)?.nombre || g.nombre, a, h?.mesLabel, false)); }));
   return out;
 }
 const adjClaves = () => adjOp('readonly', os=>os.getAllKeys()).then(r=>new Set(Array.isArray(r)?r:[]));
@@ -2313,7 +2326,7 @@ async function sheetComprobantes(foco){
   if(ui.archAnio && !anios.includes(Number(ui.archAnio))) ui.archAnio='';
   const total=todos.reduce((s,e)=>s+(Number(e.a.tam)||0),0);
   const nota = !adjDisponible() ? `<p class="sheet-note">Este navegador no deja guardar archivos dentro de la app: acá ves la lista, pero los archivos no se pueden abrir.</p>` : '';
-  const body = !todos.length ? `${nota}<div class="arch-vacio"><b>Todavía no hay comprobantes</b><p>Se adjuntan desde la hoja de cada gasto fijo, con «Adjuntar comprobante» (foto o PDF). Cuando cerrás el mes, quedan guardados acá.</p></div>`
+  const body = !todos.length ? `${nota}<div class="arch-vacio"><b>Todavía no hay comprobantes</b><p>Se adjuntan desde la hoja de cada gasto fijo («Adjuntar comprobante») o tocando un movimiento («Adjuntar ticket»), con una foto o un PDF. Cuando cerrás el mes, quedan guardados acá.</p></div>`
     : `${nota}<p class="sheet-note">${todos.length} comprobante${todos.length>1?'s':''}${total?` · ${tamTxt(total)}`:''}, por servicio, año y mes.</p>
     <div class="arch-filtros"><div class="mf-q"><span class="mf-ic" aria-hidden="true">${svg('search')}</span><input class="inp" type="search" id="arch-q" aria-label="Buscar comprobantes" placeholder="Buscar: luz, 2026…" autocomplete="off" value="${esc(ui.archQ)}"></div>
       ${anios.length>1?`<select class="inp" id="arch-anio" aria-label="Año"><option value="">Todos los años</option>${anios.map(a=>`<option value="${a}"${String(a)===String(ui.archAnio)?' selected':''}>${a}</option>`).join('')}</select>`:''}</div>
@@ -2363,7 +2376,8 @@ async function comprimirFoto(file){
   const blob=await new Promise(res=>{ try{ cv.toBlob(res,'image/jpeg',0.82); }catch(e){ res(null); } });
   return blob && blob.size < file.size ? {blob, w, h} : null;
 }
-function adjEnlazar(form, id){
+function adjEnlazar(form, id, ctx){
+  const ST=()=>ctx?ctx.st():current.gastos[id], RF=foco=>ctx?ctx.refrescar(foco):adjRefrescar(form, id, foco), W=ctx?.palabra||'Comprobante';
   const inp=form.querySelector('#adj-file');
   if(inp) inp.onchange=async()=>{
     const file=inp.files && inp.files[0]; inp.value=''; if(!file) return;
@@ -2379,26 +2393,50 @@ function adjEnlazar(form, id){
       else datos=await file.arrayBuffer();
     }catch(e){ adjMsg(form, 'No se pudo leer el archivo. Probá de nuevo.', true); return; }
     const aid='a'+uid()+uid(), a={id:aid, nombre, tipo, tam:datos.byteLength, fecha:todayISO()};
-    const ok=await adjPut(aid, {nombre:a.nombre, tipo, datos, gasto:id, mes:current.mesLabel, fecha:a.fecha});
+    const ok=await adjPut(aid, {nombre:a.nombre, tipo, datos, gasto:ctx?ctx.ref:id, mes:current.mesLabel, fecha:a.fecha});
     if(!ok){ adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return; }
-    const st=current.gastos[id], cur=current; if(!st){ adjDel(aid); adjMsg(form, 'Ese gasto ya no está.', true); return; }
+    const st=ST(), cur=current; if(!st){ adjDel(aid); adjMsg(form, ctx?'Ese movimiento ya no está.':'Ese gasto ya no está.', true); return; }
     (st.adj ||= []).push(a); await saveAll(); render();
-    adjMsg(form, `Listo: «${a.nombre}» quedó adjuntado${extra}.`); adjRefrescar(form, id, `[data-adj-ver="${aid}"]`);
-    toast('Comprobante adjuntado', async()=>{
-      const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+    adjMsg(form, `Listo: «${a.nombre}» quedó adjuntado${extra}.`); RF(`[data-adj-ver="${aid}"]`);
+    toast(W+' adjuntado', async()=>{
+      const t=cur===current ? ST() : null; if(!t){ toast('Ya no se puede deshacer'); return; }
       t.adj=adjDe(t).filter(q=>q.id!==aid); if(!t.adj.length) delete t.adj; await saveAll(); render(); adjDel(aid);
-      if(sheetActual?.form===form){ adjMsg(form, ''); adjRefrescar(form, id); } toast('Comprobante quitado'); });
+      if(sheetActual?.form===form){ adjMsg(form, ''); RF(); } toast(W+' quitado'); });
   };
-  form.querySelectorAll('[data-adj-ver]').forEach(b=>b.onclick=()=>sheetVisor(id, b.dataset.adjVer));
+  form.querySelectorAll('[data-adj-ver]').forEach(b=>b.onclick=()=>ctx?ctx.ver(b.dataset.adjVer):sheetVisor(id, b.dataset.adjVer));
   form.querySelectorAll('[data-adj-quitar]').forEach(b=>b.onclick=async()=>{
-    const st=current.gastos[id], cur=current, arr=adjDe(st), idx=arr.findIndex(q=>q.id===b.dataset.adjQuitar); if(idx<0) return;
+    const st=ST(), cur=current, arr=adjDe(st), idx=arr.findIndex(q=>q.id===b.dataset.adjQuitar); if(idx<0) return;
     const [a]=arr.splice(idx,1); if(!arr.length) delete st.adj; await saveAll(); render();
-    adjMsg(form, ''); adjRefrescar(form, id, '#adj-file'); adjPurgarLuego([a.id]);
-    toast('Comprobante quitado', async()=>{
-      const t=cur===current ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+    adjMsg(form, ''); RF('#adj-file'); adjPurgarLuego([a.id]);
+    toast(W+' quitado', async()=>{
+      const t=cur===current ? ST() : null; if(!t){ toast('Ya no se puede deshacer'); return; }
       reinsertar(t.adj ||= [], idx, a); await saveAll(); render();
-      if(sheetActual?.form===form) adjRefrescar(form, id); toast('Comprobante recuperado'); });
+      if(sheetActual?.form===form) RF(); toast(W+' recuperado'); });
   });
+}
+/* Tickets de los movimientos (v4.7, ítem 30): current.movimientos[i].adj = [{id, nombre, tipo, tam, fecha}] (opcional, como los comprobantes;
+   limpiarAdj en normalize). El archivo va al almacén 'adj' con gasto:'m-<id>'. Al cerrar el mes la referencia queda en
+   hist[].detalle.adjuntos['m-<id>'] = {nombre:'Ticket · <desc>', mov:true, l}. En el archivo se agrupan por descripción. Sin cambio de esquema. */
+const MOV_ADJ={texto:'Foto o PDF del ticket de esta compra. Se guarda al instante en este dispositivo.', add:'Adjuntar ticket', titulo:'Tickets'};
+const movGrupo = d => 'tk-'+(normTxt(d)||'ticket');
+function sheetMovDet(id, foco){
+  const m=current.movimientos.find(x=>x.id===id); if(!m) return;
+  openSheet({title:esc(m.desc), body:`<div class="summary-box mov-det"><div><span>Monto</span><b>${money(m.monto)}</b></div><div><span>Fecha</span><b>${esc(fmtFecha(m.fecha))}</b></div><div><span>Categoría</span><b>${esc(cat(m.categoria).label)}</b></div></div>
+    ${adjBloque({nombre:m.desc}, m, MOV_ADJ)}`, actions:[{label:'Listo',primary:true,fn:()=>true}]});
+  const f=sheetActual?.form; if(!f) return; f.dataset.mov=id;
+  movAdjEnlazar(f, id);
+  if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:true}), 60);
+}
+function movAdjEnlazar(f, id){
+  const mov=()=>current.movimientos.find(x=>x.id===id);
+  adjEnlazar(f, id, {ref:'m-'+id, palabra:'Ticket', st:mov,
+    refrescar:foco=>{ const b=f.querySelector('#adj-bloque'), m=mov(); if(!b || !m) return;
+      const msg=b.querySelector('#adj-msg'), mm=msg?{t:msg.textContent, c:msg.className}:null;
+      b.outerHTML=adjBloque({nombre:m.desc}, m, MOV_ADJ); movAdjEnlazar(f, id);
+      const nm=f.querySelector('#adj-msg'); if(nm && mm){ nm.textContent=mm.t; nm.className=mm.c; }
+      if(foco) (f.querySelector(foco) || f.querySelector('#adj-file'))?.focus({preventScroll:true}); },
+    ver:aid=>{ const m=mov(); if(!m) return;
+      sheetVisor('m-'+id, aid, {a:adjDe(m).find(q=>q.id===aid), nombre:'Ticket · '+m.desc, mk:/^\d{4}-\d{2}/.test(m.fecha)?m.fecha.slice(0,7):'', volver:()=>sheetMovDet(id, `[data-adj-ver="${aid}"]`)}); }});
 }
 const fechaCorta = iso => { const p=String(iso||'').split('-'); return p.length===3 ? `${+p[2]}/${+p[1]}` : ''; };
 function realesPrevios(id, n=3){ const out=[]; for(const h of hist){ const r=h?.detalle?.reales; if(r && r[id]!=null && Number(r[id])>0){ out.push({mes:h.mesLabel, v:Number(r[id])}); if(out.length>=n) break; } } return out; }
@@ -3030,10 +3068,11 @@ function viewMov(t){
     <div class="card-h"><h2>Movimientos</h2><span class="sub">${hayFiltro?`${filt.length} de ${current.movimientos.length} · ${money(totF)}`:`${current.movimientos.length} · ${money(t.variables)}`}</span></div>
     ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
       <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
+    ${current.movimientos.length && !current.movimientos.some(m=>adjDe(m).length) ? `<p class="mov-pista" data-key="mov-pista">Tocá un movimiento para guardar la foto del ticket.</p>` : ''}
     ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
       return `<div class="day-h" data-key="d-${d}"><span>${fmtFecha(d)}</span><span>${money(tot)}</span></div>`+
-      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}</div></div>
+      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
         <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
     }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
@@ -4195,6 +4234,7 @@ document.addEventListener('click', async e=>{
         actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Un ingreso',fn:()=>{ setTimeout(()=>sheetIngreso(null),60); }},{label:'Un gasto',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
+    case 'mov-ver': sheetMovDet(id); break;
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
       const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now()};
       current.movimientos.push(n); await saveAll(); render();
@@ -4248,7 +4288,7 @@ document.addEventListener('click', async e=>{
     case 'edit-ingreso': sheetIngreso(id); break;
     case 'add-ingreso': sheetIngreso(null); break;
     case 'del-mov': { const cur=current, idx=cur.movimientos.findIndex(m=>m.id===id), item=cur.movimientos[idx];
-      current.movimientos=current.movimientos.filter(m=>m.id!==id); await saveAll(); render();
+      current.movimientos=current.movimientos.filter(m=>m.id!==id); await saveAll(); render(); adjPurgarLuego(adjDe(item).map(a=>a.id));
       toast('Movimiento eliminado', async()=>{
         if(current!==cur || !item){ toast('Ya no se puede deshacer: el mes cambió'); return; }
         reinsertar(current.movimientos, idx, item); await saveAll(); render(); toast('Movimiento recuperado'); }); break; }
