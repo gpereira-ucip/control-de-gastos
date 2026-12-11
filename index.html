@@ -207,6 +207,16 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .arch-list svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .arch-f .adj-n small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.arch-f .adj-n b{white-space:normal;overflow:visible}.arch-f .tag{font-size:11px;margin-left:4px;vertical-align:1px;white-space:nowrap;display:inline-block}
 .arch-no{color:var(--text)!important;font-weight:700}
+.esp-tot{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 0 2px}.esp-tot b{font-size:26px;letter-spacing:-.02em}.esp-tot span{color:var(--muted);font-size:13.5px}
+.esp-bar{margin:8px 0 4px}
+.esp-list{list-style:none;padding:0;margin:12px 0 16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.esp-list li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;font-size:14px}.esp-list li+li{border-top:1px solid var(--border)}
+.esp-list li span{min-width:0}.esp-list small{display:block;color:var(--muted);font-size:12px}.esp-list b{white-space:nowrap}
+.esp-sec{border-top:1px solid var(--border);padding-top:14px;margin-top:6px}.esp-sec h4{margin:0 0 4px;font-size:15px}
+.ant-opts.esp-edad{grid-template-columns:repeat(3,minmax(0,1fr))}
+.esp-prev{font-size:13.5px;margin:0 0 10px;color:var(--text)}.esp-prev ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px}
+.esp-btns{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.esp-btns .btn[disabled]{opacity:.55;cursor:default}
+.esp-msg{font-size:13px;color:var(--muted);margin:0 0 10px}
 .arch-link{display:flex;align-items:center;gap:6px;margin:8px auto 0;background:none;border:none;color:var(--primary);font-weight:700;font-size:13.5px;padding:6px 8px}
 .arch-link svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.arch-link b{font-weight:800}
 .rec-falta{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
@@ -701,8 +711,14 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.7.1';
+const VERSION = '4.8';
 const CHANGELOG = [
+  {v:'4.8', fecha:'11 dic 2026', items:[
+    'Nuevo «Espacio usado» en el menú ⋮ (y en el «Archivo de comprobantes»): cuánto ocupa la app en este dispositivo, separado en datos, comprobantes, tickets y recibos de sueldo.',
+    '«Liberar espacio»: borra de este dispositivo los comprobantes y tickets de meses cerrados hace más de 6 meses, 1 año o 2 años. Antes te muestra cuántos son y cuánto pesan, y tenés «Deshacer».',
+    'Lo liberado sigue anotado en el Archivo como «Liberado el …». Los recibos de sueldo y lo del mes abierto nunca se tocan, y tus montos e historial tampoco.',
+    'Si quedaron archivos sueltos (de gastos o movimientos ya borrados), también se pueden limpiar. Y si el navegador lo permite, «Proteger los datos» le pide que no borre nada de la app cuando le falta lugar.'
+  ]},
   {v:'4.7.1', fecha:'10 dic 2026', items:[
     'Las facturas de servicios que llegan por correo (gas de Metrogas, telefonía móvil y luz) ahora pasan con su monto real al gasto fijo, igual que las tarjetas, las expensas y el colegio.',
     'Si la factura ya está paga, queda tildada con su monto real, así el «Dinero disponible» refleja lo que gastaste de verdad.'
@@ -1163,7 +1179,7 @@ async function storeSetMany(entries){
 }
 
 let config, current, hist;
-const ui = {archQ:'', archAnio:'', ahorroBorrador:null, tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, bienvenida:false, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
+const ui = {liberados:{}, archQ:'', archAnio:'', ahorroBorrador:null, tab:'resumen', filtro:'todos', vistaFijos:'lista', diaCal:null, openHist:null, novedad:false, respaldo:null, ics:{alarma:'1d', todos:false}, notif:{activo:false, ultimo:null}, avisoDias:3, cierrePospuesto:null, bienvenida:false, movQ:'', movCat:'', movRec:[], orden:'manual', reordenar:false, reordMsg:''};
 
 /* ---------- Aviso de respaldo (v1.4) ----------
    Vive en meta.respaldo = {ultimo: ms|null, base: ms, pospuesto: ms|null}. No es parte de los datos
@@ -1609,6 +1625,7 @@ async function load(){
   if(meta.aviso && typeof meta.aviso==='object' && AVISO_DIAS_OPC.includes(Number(meta.aviso.dias))) ui.avisoDias=Number(meta.aviso.dias);
   if(meta.orden && typeof meta.orden==='object' && ORDENES[meta.orden.modo]) ui.orden=meta.orden.modo;
   if(meta.cierre && typeof meta.cierre.pospuesto==='string') ui.cierrePospuesto=meta.cierre.pospuesto;
+  ui.liberados = libLimpiar(meta.liberados);
   ui.recVistos = Array.isArray(meta.recVistos) ? meta.recVistos.filter(f=>typeof f==='string').slice(-REC_VISTOS_MAX) : [];
   PRIV.on = meta.privado===true;
   ui.bienvenida = meta.bienvenida===undefined ? (!hadData && !BASE) : meta.bienvenida==='pendiente';
@@ -1703,6 +1720,7 @@ const IC = {
   down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   clock:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/>',
   cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M12 13v5M9.5 15.5h5"/>',
+  disco:'<path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>'
 };
 const LOGO_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><g fill="none" stroke="#E2E8F0" stroke-width="1.9" stroke-linejoin="round"><rect x="8.5" y="15" width="8" height="6" rx="1.6"/><rect x="31.5" y="15" width="8" height="6" rx="1.6"/><circle cx="24" cy="14.5" r="7" fill="#2A3C69"/><rect x="8" y="18.5" width="32" height="21" rx="2.4" fill="#22345E"/><rect x="31" y="25.5" width="11" height="7.5" rx="2" fill="#2E4477"/><circle cx="35.2" cy="29.25" r="1.4"/></g><text x="24" y="17.9" text-anchor="middle" font-family="Manrope,Arial,sans-serif" font-weight="800" font-size="9.5" fill="#E2E8F0">$</text></svg>';
@@ -2286,6 +2304,106 @@ function sheetRecibo(id, pre){
   };
   pintar();
 }
+/* ---------- Espacio usado (v4.8, ítem 31) ----------
+   Mira cuánto ocupa la app y, solo si el usuario lo pide, borra ARCHIVOS del almacén 'adj' de este dispositivo. Nunca toca
+   config/current/history: las referencias quedan y el Archivo las muestra como «Liberado el …». meta.liberados =
+   {idAdjunto:'AAAA-MM-DD'} (no son datos; hasta LIB_MAX; en ui.liberados). Se libera solo lo de meses CERRADOS con más de
+   N meses (ESP_EDADES); los recibos de sueldo y lo del mes abierto no se tocan. «Sueltos» = archivos guardados sin ninguna
+   referencia (adjEnUso falso). Todo con Deshacer: lo borrado queda en memoria hasta que vence el aviso. Sin cambio de esquema. */
+const ESP_EDADES=[6,12,24], LIB_MAX=3000;
+let espEdad=12;
+function libLimpiar(o){
+  const out={}; if(!o || typeof o!=='object' || Array.isArray(o)) return out;
+  Object.entries(o).slice(-LIB_MAX).forEach(([k,v])=>{ if(k && /^\d{4}-\d{2}-\d{2}$/.test(v)) out[k]=v; }); return out;
+}
+const tamLargo = n => n>=1073741824 ? `${(n/1073741824).toFixed(1).replace('.',',')} GB` : tamTxt(n);
+function espRefs(hoy=new Date()){
+  const hk=hoy.getFullYear()*12+hoy.getMonth(), out=new Map();
+  archivoAdj().forEach(e=>out.set(e.a.id, {tipo:/^tk-/.test(e.gid)?'ticket':'comp', tam:Number(e.a.tam)||0, e, edad:(!e.actual && e.m>=0 && e.y) ? hk-(e.y*12+e.m) : -1}));
+  (config.recibos||[]).forEach(r=>adjDe(r).forEach(a=>{ out.set(a.id, {tipo:'recibo', tam:Number(a.tam)||0, edad:-1}); }));
+  return out;
+}
+// Lo que se puede liberar con una antigüedad dada: solo archivos que están en el dispositivo, de meses cerrados con más de `meses`.
+function espViejos(refs, claves, meses){
+  const l=[]; refs.forEach((r,id)=>{ if(r.tipo!=='recibo' && r.edad>meses && claves.has(id)) l.push({id, ...r}); });
+  return l.sort((A,B)=>(A.e.y*12+A.e.m)-(B.e.y*12+B.e.m) || A.e.gasto.localeCompare(B.e.gasto,'es'));
+}
+function espPreviaHTML(l, meses){
+  const per = meses===12 ? '1 año' : meses===24 ? '2 años' : `${meses} meses`;
+  if(!l.length) return `No hay comprobantes ni tickets de hace más de ${per} guardados en este dispositivo.`;
+  const t=l.reduce((a,r)=>a+r.tam,0), meses2=[...new Set(l.map(r=>r.e.mesLabel))];
+  const grupos=new Map(); l.forEach(r=>grupos.set(r.e.gasto, (grupos.get(r.e.gasto)||0)+1));
+  const filas=[...grupos].slice(0,5).map(([g,n])=>`<li>${esc(g)} · ${n}</li>`).join('') + (grupos.size>5?`<li>y ${grupos.size-5} más</li>`:'');
+  return `Se liberarían <b>${l.length} archivo${l.length>1?'s':''}</b> (${tamTxt(t)}) de ${meses2.length>1?`${esc(meses2[0])} a ${esc(meses2[meses2.length-1])}`:esc(meses2[0])}:<ul>${filas}</ul>`;
+}
+async function espBorrar(ids, marcar){
+  const guard=[]; for(const id of ids){ const r=await adjGet(id); if(r && await adjDel(id)) guard.push([id,r]); }
+  if(marcar && guard.length){ const hoy=todayISO(); guard.forEach(([id])=>{ ui.liberados[id]=hoy; }); ui.liberados=libLimpiar(ui.liberados); const lv=ui.liberados; await metaPatch(m=>{ m.liberados=lv; }); }
+  return guard;
+}
+async function espRestaurar(guard){
+  for(const [id,r] of guard) await adjPut(id, r);
+  guard.forEach(([id])=>{ delete ui.liberados[id]; }); const lv=ui.liberados; await metaPatch(m=>{ m.liberados=lv; });
+}
+async function sheetEspacio(msg){
+  const disp=adjDisponible(), claves=disp?await adjClaves():new Set(), refs=espRefs();
+  let est=null, pers=null;
+  try{ if(navigator.storage?.estimate) est=await navigator.storage.estimate(); }catch(e){ est=null; }
+  try{ if(navigator.storage?.persisted) pers=await navigator.storage.persisted(); }catch(e){ pers=null; }
+  const datos=new Blob([respaldoJSON()]).size, G={comp:{n:0,t:0}, ticket:{n:0,t:0}, recibo:{n:0,t:0}};
+  refs.forEach((r,id)=>{ if(claves.has(id)){ G[r.tipo].n++; G[r.tipo].t+=r.tam; } });
+  const sueltos=[...claves].filter(id=>!refs.has(id) && !adjEnUso(id)); let tSueltos=0;
+  for(const id of sueltos){ const r=await adjGet(id); tSueltos+=r?.datos?.byteLength||0; }
+  const suma=datos+G.comp.t+G.ticket.t+G.recibo.t+tSueltos, usado=Number(est?.usage)>0?Number(est.usage):suma, cuota=Number(est?.quota)||0;
+  const pct=cuota?Math.min(100, usado/cuota*100):0, pctTxt=pct<1?'menos del 1 %':`${Math.round(pct)} %`;
+  const fila=(t,n,sub,v)=>`<li><span>${t}${sub?`<small>${sub}</small>`:''}</span><b>${v}</b></li>`;
+  const cant=(n,a,b)=>n?`${n} ${n>1?b:a}`:'Ninguno';
+  const sinPers = pers===false && !!navigator.storage?.persist;
+  const viejos0=espViejos(refs, claves, espEdad);
+  const opt=n=>`<label class="ant-opt"><input type="radio" name="edad" value="${n}" ${n===espEdad?'checked':''}><b>${n===6?6:n/12}</b><span>${n===6?'meses':n===12?'año':'años'}</span></label>`;
+  const body=`${msg?`<p class="esp-msg" role="status">${esc(msg)}</p>`:''}
+    <div class="esp-tot"><b>${tamLargo(usado)}</b><span>${cuota?`usados de ${tamLargo(cuota)} que el navegador le da a la app (${pctTxt})`:'usados en este dispositivo'}</span></div>
+    ${cuota?`<div class="prov-bar esp-bar" role="img" aria-label="Espacio usado: ${pctTxt}"><i style="width:${Math.max(1,pct).toFixed(1)}%"></i></div>`:''}
+    <ul class="esp-list" aria-label="Qué ocupa lugar">
+      ${fila('Datos','', 'Montos, listas, movimientos e historial', tamTxt(datos))}
+      ${fila('Comprobantes de gastos fijos','', cant(G.comp.n,'archivo','archivos'), G.comp.n?tamTxt(G.comp.t):'—')}
+      ${fila('Tickets de movimientos','', cant(G.ticket.n,'archivo','archivos'), G.ticket.n?tamTxt(G.ticket.t):'—')}
+      ${fila('Recibos de sueldo','', cant(G.recibo.n,'archivo','archivos'), G.recibo.n?tamTxt(G.recibo.t):'—')}
+      ${sueltos.length?fila('Archivos sueltos','', `${cant(sueltos.length,'archivo','archivos')} de gastos o movimientos ya borrados`, tamTxt(tSueltos)):''}
+    </ul>
+    ${disp?`<div class="esp-sec"><h4>Liberar espacio</h4><p class="sheet-note">Borra de este dispositivo los comprobantes y tickets de meses cerrados hace tiempo. En el «Archivo de comprobantes» quedan anotados como «Liberado»; si los querés conservar, descargalos antes desde ahí. Los recibos de sueldo, lo del mes abierto y tus montos no se tocan.</p>
+      <fieldset class="ant-opts esp-edad" role="radiogroup"><legend>De meses cerrados hace más de</legend>${ESP_EDADES.map(opt).join('')}</fieldset>
+      <div class="esp-prev" id="esp-prev" role="status" aria-live="polite">${espPreviaHTML(viejos0, espEdad)}</div>
+      <div class="esp-btns"><button type="button" class="btn ghost" id="esp-liberar"${viejos0.length?'':' disabled'}>Liberar espacio</button>
+      ${sueltos.length?`<button type="button" class="btn ghost" id="esp-sueltos">Borrar archivos sueltos</button>`:''}</div></div>`
+      :`<p class="sheet-note">Este navegador no deja guardar archivos dentro de la app: solo ocupan lugar tus datos.</p>`}
+    ${sinPers?`<div class="esp-sec"><h4>Proteger los datos</h4><p class="sheet-note">Si al teléfono o a la compu le falta lugar, el navegador podría borrar datos de páginas. Podés pedirle que no toque los de esta app.</p><div class="esp-btns"><button type="button" class="btn ghost" id="esp-persist">Proteger los datos</button></div></div>`
+      : pers===true ? `<p class="sheet-note">✓ El navegador tiene pedido no borrar los datos de esta app.</p>` : ''}`;
+  openSheet({title:'Espacio usado', body, actions:[{label:'Listo',primary:true,fn:()=>true}]});
+  const f=sheetActual?.form; if(!f) return;
+  const prev=f.querySelector('#esp-prev'), lib=f.querySelector('#esp-liberar');
+  f.querySelectorAll('input[name=edad]').forEach(r=>r.addEventListener('change',()=>{
+    espEdad=Number(r.value); const l=espViejos(refs, claves, espEdad); prev.innerHTML=espPreviaHTML(l, espEdad); lib.disabled=!l.length; }));
+  if(lib) lib.onclick=async()=>{
+    const l=espViejos(refs, claves, espEdad); if(!l.length) return;
+    lib.disabled=true; const guard=await espBorrar(l.map(r=>r.id), true);
+    const t=guard.reduce((a,[,r])=>a+(r.datos?.byteLength||0),0);
+    const m=guard.length?`Listo: se liberaron ${tamTxt(t)} (${guard.length} archivo${guard.length>1?'s':''}).`:'No se pudo borrar ningún archivo.';
+    await sheetEspacio(m);
+    if(guard.length) toast(`Se liberaron ${tamTxt(t)}`, async()=>{ await espRestaurar(guard); if(sheetActual?.form?.querySelector('#esp-prev')) await sheetEspacio('Se recuperaron los archivos.'); toast('Archivos recuperados'); });
+  };
+  const sb=f.querySelector('#esp-sueltos');
+  if(sb) sb.onclick=async()=>{
+    sb.disabled=true; const guard=await espBorrar(sueltos.filter(id=>!adjEnUso(id)), false);
+    await sheetEspacio(guard.length?(guard.length>1?`Se borraron ${guard.length} archivos sueltos.`:'Se borró 1 archivo suelto.'):'No se pudo borrar ningún archivo.');
+    if(guard.length) toast('Archivos sueltos borrados', async()=>{ await espRestaurar(guard); if(sheetActual?.form?.querySelector('#esp-prev')) await sheetEspacio('Se recuperaron los archivos.'); toast('Archivos recuperados'); });
+  };
+  const pb=f.querySelector('#esp-persist');
+  if(pb) pb.onclick=async()=>{
+    let ok=false; try{ ok=await navigator.storage.persist(); }catch(e){ ok=false; }
+    await sheetEspacio(ok?'Listo: el navegador no va a borrar los datos de la app por falta de lugar.':'El navegador no lo aceptó por ahora (suele aceptarlo con la app instalada o usada seguido). Igual, descargá un respaldo de vez en cuando.');
+  };
+}
 const mesClaveHoy = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
 /* Archivo de comprobantes (v3.6, ítem 26): junta las referencias del mes (current.gastos[id].adj) y de los meses cerrados
    (hist[].detalle.adjuntos), sin repetir ids, agrupadas por servicio (gasto), año y mes; buscador (ui.archQ) y año (ui.archAnio)
@@ -2320,7 +2438,7 @@ function archivoListaHTML(l, claves){
     let anio=null; const filas=g.map(e=>{
       const hay=!claves || claves.has(e.a.id), pdf=esPDF(e.a.tipo,e.a.nombre);
       const h = e.y!==anio ? `<li class="arch-anio" aria-hidden="true">${e.y||'Sin año'}</li>` : ''; anio=e.y;
-      return h+`<li class="arch-f${hay?'':' falta'}" data-arch="${esc(e.a.id)}">${svg(pdf?'doc':'image')}<span class="adj-n"><b>${esc(e.mesLabel)}${e.actual?' <span class="tag">Este mes</span>':''}</b><small title="${esc(e.a.nombre)}">${esc(e.a.nombre)} · ${pdf?'PDF':'Imagen'}${e.a.tam?' · '+tamTxt(e.a.tam):''}</small>${hay?'':'<small class="arch-no">No está en este dispositivo</small>'}</span>`+
+      return h+`<li class="arch-f${hay?'':' falta'}" data-arch="${esc(e.a.id)}">${svg(pdf?'doc':'image')}<span class="adj-n"><b>${esc(e.mesLabel)}${e.actual?' <span class="tag">Este mes</span>':''}</b><small title="${esc(e.a.nombre)}">${esc(e.a.nombre)} · ${pdf?'PDF':'Imagen'}${e.a.tam?' · '+tamTxt(e.a.tam):''}</small>${hay?'':(ui.liberados[e.a.id]?`<small class="arch-no">Liberado el ${esc(fechaCorta(ui.liberados[e.a.id]))} para ahorrar espacio</small>`:'<small class="arch-no">No está en este dispositivo</small>')}</span>`+
         (hay?`<button type="button" class="link" data-arch-ver="${esc(e.a.id)}" aria-label="Ver ${esc(e.gasto)} de ${esc(e.mesLabel)}">Ver</button><button type="button" class="link" data-arch-bajar="${esc(e.a.id)}" aria-label="Descargar ${esc(e.gasto)} de ${esc(e.mesLabel)}">Descargar</button>`:'')+`</li>`;
     }).join('');
     return `<section class="arch-g"><h4>${esc(g[0].gasto)}<span>${g.length} comprobante${g.length>1?'s':''}</span></h4><ul class="adj-list arch-list" aria-label="Comprobantes de ${esc(g[0].gasto)}">${filas}</ul></section>`;
@@ -2333,7 +2451,7 @@ async function sheetComprobantes(foco){
   const total=todos.reduce((s,e)=>s+(Number(e.a.tam)||0),0);
   const nota = !adjDisponible() ? `<p class="sheet-note">Este navegador no deja guardar archivos dentro de la app: acá ves la lista, pero los archivos no se pueden abrir.</p>` : '';
   const body = !todos.length ? `${nota}<div class="arch-vacio"><b>Todavía no hay comprobantes</b><p>Se adjuntan desde la hoja de cada gasto fijo («Adjuntar comprobante») o tocando un movimiento («Adjuntar ticket»), con una foto o un PDF. Cuando cerrás el mes, quedan guardados acá.</p></div>`
-    : `${nota}<p class="sheet-note">${todos.length} comprobante${todos.length>1?'s':''}${total?` · ${tamTxt(total)}`:''}, por servicio, año y mes.</p>
+    : `${nota}<p class="sheet-note">${todos.length} comprobante${todos.length>1?'s':''}${total?` · ${tamTxt(total)}`:''}, por servicio, año y mes.${adjDisponible()?' <button type="button" class="link" data-run="espacio">Espacio usado</button>':''}</p>
     <div class="arch-filtros"><div class="mf-q"><span class="mf-ic" aria-hidden="true">${svg('search')}</span><input class="inp" type="search" id="arch-q" aria-label="Buscar comprobantes" placeholder="Buscar: luz, 2026…" autocomplete="off" value="${esc(ui.archQ)}"></div>
       ${anios.length>1?`<select class="inp" id="arch-anio" aria-label="Año"><option value="">Todos los años</option>${anios.map(a=>`<option value="${a}"${String(a)===String(ui.archAnio)?' selected':''}>${a}</option>`).join('')}</select>`:''}</div>
     <p class="arch-res" id="arch-res" role="status" aria-live="polite"></p><div id="arch-lista"></div>`;
@@ -3922,6 +4040,7 @@ const MENU = {
   privado(){ alternarPrivado(); },
   informe(){ sheetInforme(); },
   comprobantes(){ sheetComprobantes(); },
+  espacio(){ sheetEspacio(); },
   recibos(){ sheetRecibos(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
@@ -4036,6 +4155,7 @@ function sheetMenu(){
     it('orden','sort','Ordenar gastos fijos',`Orden: ${ORDENES[ui.orden].toLowerCase()}`)+
     it('privado',PRIV.on?'eye':'eyeoff',PRIV.on?'Mostrar montos':'Ocultar montos',PRIV.on?'Ahora están ocultos':'Para usar la app en público')+
     it('comprobantes','clip','Archivo de comprobantes',(n=>n?`${n} guardado${n>1?'s':''}, por servicio, año y mes`:'Fotos y PDF de los pagos, por servicio y mes')(archivoAdj().length))+
+    it('espacio','disco','Espacio usado','Cuánto ocupan los datos y archivos; liberar espacio')+
     it('recibos','recibo','Recibos de sueldo',(n=>n?`${n} cargado${n>1?'s':''}, por empleador y mes`:'Un recibo por empleador y mes, con su PDF')((config.recibos||[]).length))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+

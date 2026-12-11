@@ -3257,6 +3257,72 @@ def facturas_serv(b):
     check(c['lz']['real'] == 30000 and c['lz']['pagado'] is False and c['gx']['real'] == '' and c['gx']['pagado'] is False, f'luz sin pagar y «Gastos mensuales del Garrahan» intacto {c["lz"]} {c["gx"]}')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def espacio(b):
+    """(v4.8, ítem 31) Espacio usado: desglose, liberar comprobantes y tickets viejos (con Deshacer), sueltos, recibos intactos."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n): return {'id': i, 'nombre': n, 'estimado': 10000, 'categoria': 'servicios', 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def a(i, n, f, tam=40000): return {'id': i, 'nombre': n, 'tipo': 'application/pdf', 'tam': tam, 'fecha': f}
+    def h(mes, adj): return {'mesLabel': mes, 'ingresos': 500000, 'gastos': 300000, 'ahorro': 200000, 'guardado': '2026-11-01T10:00:00.000Z', 'detalle': {'porCat': {}, 'reales': {}, 'adjuntos': adj}}
+    hist = [h('Octubre 2026', {'ga': {'nombre': 'Luz inventada', 'l': [a('h1', 'luz-oct.pdf', '2026-10-10')]}}),
+            h('Noviembre 2025', {'ga': {'nombre': 'Luz inventada', 'l': [a('h2', 'luz-nov25.pdf', '2025-11-10')]}}),
+            h('Enero 2025', {'m-x': {'nombre': 'Ticket · Súper inventado', 'mov': True, 'l': [a('t1', 'ticket.pdf', '2025-01-05')]}}),
+            h('Marzo 2024', {'ga': {'nombre': 'Luz inventada', 'l': [a('h3', 'luz-mar24.pdf', '2024-03-10')]}})]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': [g('ga', 'Luz inventada')], 'presupuestos': {},
+                       'recibos': [{'id': 'rc1', 'emp': 'Empleo A', 'mes': '2024-01', 'neto': 100, 'nota': '', 'adj': [a('r1', 'recibo.pdf', '2024-02-01')]}]},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False, 'adj': [a('c1', 'luz-dic.pdf', '2026-12-05')]}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': hist,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.7.1', 'vistoNovedades': ['4.7.1'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1796900000000, 'base': 0, 'pospuesto': None}}}
+    PUT = """async ids => { for (const id of ids) await adjPut(id, {nombre:id+'.pdf', tipo:'application/pdf', datos:new Uint8Array(40000).fill(65).buffer, gasto:'ga', mes:'', fecha:'2026-12-01'}); return true; }"""
+    KEYS = "adjClaves().then(s => [...s].sort())"
+    for w, hh, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'espacio {w} {theme}'
+        print(f'\n== Espacio usado (v4.8) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha='2026-12-11T10:00:00')
+        page.evaluate(PUT, ['c1', 'h1', 'h2', 'h3', 't1', 'r1', 's1'])
+        antes = [get(page, k) for k in ('config', 'current', 'history')]
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet')
+        check('Espacio usado' in txt(page, '[data-run=espacio]'), f'{label}: opción en el menú')
+        page.click('[data-run=espacio]'); page.wait_for_selector('.sheet .esp-list')
+        check(txt(page, '#sheet-title') == 'Espacio usado', f'{label}: abre la hoja')
+        lista = txt(page, '.sheet .esp-list')
+        check('Datos' in lista and '4 archivos' in lista and '1 archivo' in lista and 'Recibos de sueldo' in lista, f'{label}: desglose por tipo')
+        check('Archivos sueltos' in lista, f'{label}: muestra los sueltos')
+        check('3 archivos' in txt(page, '#esp-prev') and 'Marzo 2024' in txt(page, '#esp-prev'), f'{label}: vista previa con 1 año ({txt(page, "#esp-prev")[:60]})')
+        page.click('.sheet .esp-edad label:has(input[value="24"])'); page.wait_for_timeout(80)
+        check('1 archivo' in txt(page, '#esp-prev') and 'Marzo 2024' in txt(page, '#esp-prev'), f'{label}: con 2 años, solo el de 2024')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'espacio-{w}-{theme}.png'))
+        page.click('#esp-liberar'); page.wait_for_selector('.sheet .esp-msg')
+        check('se liberaron' in txt(page, '.sheet .esp-msg'), f'{label}: mensaje al liberar')
+        check(page.evaluate(KEYS) == ['c1', 'h1', 'h2', 'r1', 's1', 't1'], f'{label}: borra solo el de 2024')
+        check('h3' in (get(page, 'meta').get('liberados') or {}), f'{label}: anota el liberado en meta')
+        page.click('#toast-undo'); page.wait_for_timeout(400)
+        check(page.evaluate(KEYS) == ['c1', 'h1', 'h2', 'h3', 'r1', 's1', 't1'], f'{label}: Deshacer lo devuelve')
+        check('h3' not in (get(page, 'meta').get('liberados') or {}), f'{label}: Deshacer saca la marca')
+        page.click('.sheet .esp-edad label:has(input[value="12"])'); page.wait_for_timeout(80)
+        page.click('#esp-liberar'); page.wait_for_selector('.sheet .esp-msg'); page.wait_for_timeout(150)
+        check(page.evaluate(KEYS) == ['c1', 'h1', 'r1', 's1'], f'{label}: con 1 año libera 3 (recibo y mes abierto intactos)')
+        check(page.locator('#esp-liberar[disabled]').count() == 1, f'{label}: ya no queda nada para liberar')
+        page.click('#esp-sueltos'); page.wait_for_timeout(400)
+        check(page.evaluate(KEYS) == ['c1', 'h1', 'r1'], f'{label}: borra el suelto')
+        check([get(page, k) for k in ('config', 'current', 'history')] == antes, f'{label}: no cambia ningún dato')
+        page.screenshot(path=str(SHOTS / f'espacio-despues-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        page.click('.appbar [data-act=menu]'); page.click('[data-run=comprobantes]'); page.wait_for_selector('.sheet #arch-lista .arch-g')
+        check('Liberado el' in txt(page, '.sheet [data-arch=h2]') and page.locator('.sheet [data-arch=h2] [data-arch-ver]').count() == 0, f'{label}: el Archivo dice «Liberado»')
+        check('No está en este dispositivo' not in txt(page, '.sheet #arch-lista'), f'{label}: ninguno figura como «no está»')
+        page.click('.sheet [data-run=espacio]'); page.wait_for_selector('.sheet .esp-list')
+        check(txt(page, '#sheet-title') == 'Espacio usado', f'{label}: enlace desde el Archivo')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    # recarga: la marca sobrevive y los datos viejos sin meta.liberados no fallan
+    ctx, page, errs = new_page(b, 390, 844, seed={**seed, 'meta': {**seed['meta'], 'liberados': {'h2': '2026-12-01', 'x': 'mal', 'y': None}}}, fecha='2026-12-11T10:00:00')
+    check(page.evaluate("JSON.stringify(ui.liberados)") == '{"h2":"2026-12-01"}', 'meta.liberados se limpia al abrir')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3276,7 +3342,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
