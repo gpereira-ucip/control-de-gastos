@@ -3323,6 +3323,99 @@ def espacio(b):
     check(page.evaluate("JSON.stringify(ui.liberados)") == '{"h2":"2026-12-01"}', 'meta.liberados se limpia al abrir')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def respaldo_completo(b):
+    """(v4.9, ítem 32) Respaldo completo: datos + comprobantes, tickets y recibos; restaurar devuelve los archivos."""
+    import base64
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n): return {'id': i, 'nombre': n, 'estimado': 10000, 'categoria': 'servicios', 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def a(i, n, f, tam=40000): return {'id': i, 'nombre': n, 'tipo': 'application/pdf', 'tam': tam, 'fecha': f}
+    def h(mes, adj): return {'mesLabel': mes, 'ingresos': 500000, 'gastos': 300000, 'ahorro': 200000, 'guardado': '2026-11-01T10:00:00.000Z', 'detalle': {'porCat': {}, 'reales': {}, 'adjuntos': adj}}
+    hist = [h('Octubre 2026', {'ga': {'nombre': 'Luz inventada', 'l': [a('h1', 'luz-oct.pdf', '2026-10-10'), a('h2', 'luz-oct-2.pdf', '2026-10-12')]}}),
+            h('Enero 2025', {'m-x': {'nombre': 'Ticket · Súper inventado', 'mov': True, 'l': [a('t1', 'ticket.pdf', '2025-01-05')]}})]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': [g('ga', 'Luz inventada')], 'presupuestos': {},
+                       'recibos': [{'id': 'rc1', 'emp': 'Empleo A', 'mes': '2026-01', 'neto': 100, 'nota': '', 'adj': [a('r1', 'recibo.pdf', '2026-02-01')]}]},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': 12345, 'pagado': True, 'adj': [a('c1', 'luz-dic.pdf', '2026-12-05')]}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': hist,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.8', 'vistoNovedades': ['4.8'], 'bienvenida': 'vista', 'liberados': {'h2': '2026-12-01'},
+                     'respaldo': {'ultimo': 1796900000000, 'base': 0, 'pospuesto': None}}}
+    PUT = """async ids => { for (const id of ids) await adjPut(id, {nombre:id+'.pdf', tipo:'application/pdf', datos:new Uint8Array(40000).fill(id.charCodeAt(0)).buffer, gasto:'ga', mes:'2026-12', fecha:'2026-12-01'}); return true; }"""
+    KEYS = "adjClaves().then(s => [...s].sort())"
+    bajado = None
+    for w, hh, theme in [(390, 844, 'light'), (1280, 900, 'dark')]:
+        label = f'respaldo completo {w} {theme}'
+        print(f'\n== Respaldo completo (v4.9) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha='2026-12-12T10:00:00')
+        page.evaluate(PUT, ['c1', 'h1', 't1', 'r1'])
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet')
+        check('Respaldo completo' in txt(page, '[data-run=completo]'), f'{label}: opción en el menú')
+        check('también el completo' in txt(page, '[data-run=restore]'), f'{label}: Restaurar avisa que acepta el completo')
+        page.click('[data-run=completo]'); page.wait_for_selector('.sheet .rc-tot')
+        check(txt(page, '#sheet-title') == 'Respaldo completo', f'{label}: abre la hoja')
+        lista = txt(page, '.sheet .rc-list')
+        check('Comprobantes de gastos fijos\n2' in lista or ('Comprobantes' in lista and '2' in lista), f'{label}: cuenta comprobantes ({lista!r})')
+        check('Tickets' in lista and 'Recibos de sueldo' in lista, f'{label}: tickets y recibos')
+        check('4 archivos' in txt(page, '.sheet .rc-tot'), f'{label}: 4 archivos en el total')
+        check('1 archivo no va' in txt(page, '.sheet .rc-faltan') and 'liberado' in txt(page, '.sheet .rc-faltan'), f'{label}: avisa el liberado que no va')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'respaldo-completo-{w}-{theme}.png'))
+        with page.expect_download() as dl:
+            page.click('.sheet .actions button:has-text("Descargar respaldo completo")')
+        check(dl.value.suggested_filename == 'control-mensual-respaldo-completo-2026-12-12.json', f'{label}: nombre del archivo ({dl.value.suggested_filename})')
+        d = json.loads(pathlib.Path(dl.value.path()).read_text(encoding='utf-8'))
+        check(d.get('version') == 3 and d.get('completo') is True and d['config'] and d['current']['gastos']['ga']['real'] == 12345, f'{label}: lleva los datos')
+        check(sorted(d.get('adjuntos', {})) == ['c1', 'h1', 'r1', 't1'], f'{label}: lleva los 4 archivos ({sorted(d.get("adjuntos", {}))})')
+        raw = base64.b64decode(d['adjuntos']['t1']['datos64'])
+        check(len(raw) == 40000 and raw[:3] == b'ttt' and d['adjuntos']['t1']['nombre'] == 't1.pdf', f'{label}: el archivo viaja entero')
+        check('datos' not in d['adjuntos']['c1'], f'{label}: sin el ArrayBuffer crudo')
+        page.wait_for_timeout(300)
+        check('4 archivos' in txt(page, '#toast'), f'{label}: aviso de descarga ({txt(page, "#toast")})')
+        check((get(page, 'meta')['respaldo']['ultimo'] or 0) > 1796900000000, f'{label}: cuenta como respaldo')
+        bajado = dl.value.path()
+        bk = pathlib.Path(SHOTS / f'respaldo-completo-{w}.json'); bk.write_bytes(pathlib.Path(bajado).read_bytes())
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+        # Restaurar en un dispositivo "nuevo" (sin datos ni archivos)
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed={}, fecha='2026-12-12T10:00:00')
+        check(page.evaluate(KEYS) == [], f'{label}: dispositivo nuevo sin archivos')
+        page.set_input_files('#file-import', str(bk)); page.wait_for_timeout(900)
+        check(page.evaluate(KEYS) == ['c1', 'h1', 'r1', 't1'], f'{label}: restaurar devuelve los archivos')
+        check(get(page, 'current')['gastos']['ga']['real'] == 12345 and len(get(page, 'history')) == 2, f'{label}: restaurar devuelve los datos')
+        check('con 4 archivos' in txt(page, '#toast'), f'{label}: aviso al restaurar ({txt(page, "#toast")})')
+        n = page.evaluate("adjGet('r1').then(r => r && r.datos.byteLength)")
+        check(n == 40000, f'{label}: el recibo se puede abrir ({n})')
+        page.click('.appbar [data-act=menu]'); page.click('[data-run=comprobantes]'); page.wait_for_selector('.sheet #arch-lista .arch-g')
+        check('No está en este dispositivo' in txt(page, '.sheet [data-arch=h2]') and 'No está en este dispositivo' not in txt(page, '.sheet [data-arch=h1]'), f'{label}: el Archivo ya los tiene (solo falta el liberado)')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+    # Casos borde: respaldo viejo, entradas dañadas, liberado que vuelve
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha='2026-12-12T10:00:00')
+    r = page.evaluate("restaurarAdjuntos({x:{datos64:'%%%'}, y:{nombre:'a'}, z:null})")
+    check(r == {'ok': 0, 'mal': 3, 'sinLugar': False}, f'entradas dañadas no se guardan ({r})')
+    check(page.evaluate("restaurarAdjuntos(undefined).then(r=>rcAvisoRestaurado(r))") == 'Respaldo restaurado', 'respaldo viejo: aviso de siempre')
+    r = page.evaluate("restaurarAdjuntos({h2:{nombre:'luz-oct-2.pdf', tipo:'application/pdf', datos64:btoa('hola')}}).then(r=>[r.ok, rcAvisoRestaurado(r)])")
+    check(r == [1, 'Respaldo restaurado con 1 archivo'], f'un archivo ({r})')
+    check('h2' not in (get(page, 'meta').get('liberados') or {}), 'el liberado que vuelve pierde la marca')
+    check(page.evaluate("rcAvisoRestaurado({ok:2, mal:1, sinLugar:false})") == 'Respaldo restaurado con 2 archivos (1 no se pudo recuperar)', 'aviso con fallidos')
+    vacio = page.evaluate("JSON.parse(respaldoJSON()).adjuntos === undefined")
+    check(vacio, 'el respaldo de siempre no cambia')
+    # restaurar por texto un respaldo completo
+    texto = pathlib.Path(SHOTS / 'respaldo-completo-390.json').read_text(encoding='utf-8')
+    page.evaluate("async () => { for (const id of ['c1','h1','t1','r1']) await adjDel(id); }")
+    page.click('.appbar [data-act=menu]'); page.click('[data-run=pegar]'); page.wait_for_selector('.sheet textarea')
+    page.fill('.sheet textarea', texto)
+    page.click('.sheet .actions button:has-text("Restaurar")'); page.wait_for_timeout(900)
+    check(page.evaluate(KEYS) == ['c1', 'h1', 'h2', 'r1', 't1'], 'pegar respaldo completo devuelve los archivos')
+    check('con 4 archivos' in txt(page, '#toast'), f'aviso al pegar ({txt(page, "#toast")})')
+    # sin archivos en el dispositivo: la hoja lo explica
+    page.evaluate("async () => { for (const id of ['c1','h1','h2','t1','r1']) await adjDel(id); }")
+    page.click('.appbar [data-act=menu]'); page.click('[data-run=completo]'); page.wait_for_selector('.sheet .rc-tot')
+    check(page.locator('.sheet .rc-vacio').count() == 1 and '5 archivos no van' in txt(page, '.sheet .rc-faltan'), 'sin archivos: lo explica')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3342,7 +3435,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

@@ -711,8 +711,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.8';
+const VERSION = '4.9';
 const CHANGELOG = [
+  {v:'4.9', fecha:'12 dic 2026', items:[
+    'Nuevo «Respaldo completo (con archivos)» en el menú ⋮: un solo archivo con tus datos y además los comprobantes, tickets y recibos de sueldo guardados en este dispositivo.',
+    'Antes de descargarlo te dice cuántos archivos van, cuánto pesa y cuáles no puede llevar (los liberados o los que se adjuntaron en otro dispositivo).',
+    '«Restaurar respaldo» reconoce el respaldo completo: devuelve los datos y vuelve a guardar los archivos, así los podés pasar a otro teléfono o a la compu.'
+  ]},
   {v:'4.8', fecha:'11 dic 2026', items:[
     'Nuevo «Espacio usado» en el menú ⋮ (y en el «Archivo de comprobantes»): cuánto ocupa la app en este dispositivo, separado en datos, comprobantes, tickets y recibos de sueldo.',
     '«Liberar espacio»: borra de este dispositivo los comprobantes y tickets de meses cerrados hace más de 6 meses, 1 año o 2 años. Antes te muestra cuántos son y cuánto pesan, y tenés «Deshacer».',
@@ -4029,6 +4034,7 @@ async function guardarArchivo(name, blob){
   document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},60000); return true;
 }
 const MENU = {
+  completo(){ sheetRespaldoCompleto(); },
   async backup(){ if(!(await download(`control-mensual-respaldo-${todayISO()}.json`, respaldoJSON(2),'application/json'))) return; toast('Respaldo descargado');
     await marcarRespaldo(); },
   restore(){ document.getElementById('file-import').click(); },
@@ -4079,6 +4085,70 @@ const MENU = {
    para cuando el navegador no deja descargar ni elegir archivos. Restaurar (archivo o texto)
    guarda antes una copia interna en la clave 'pre-restauracion'. */
 const respaldoJSON = sangria => JSON.stringify({version:2,schemaVersion:SCHEMA_VERSION,appVersion:VERSION,config,current,history:hist},null,sangria||undefined);
+/* ---------- Respaldo completo con archivos (v4.9, ítem 32) ----------
+   Mismo contenido que el respaldo de siempre (version 3 para distinguirlo) más `adjuntos` = {idAdjunto: {nombre, tipo, gasto,
+   mes, fecha, … , datos64}} con los archivos del almacén 'adj' que están en uso (espRefs: comprobantes del mes y del historial,
+   tickets y recibos) y existen en ESTE dispositivo. Restaurar (archivo o texto) aplica los datos como siempre y después vuelve a
+   guardar cada archivo con su mismo id (los que tenían la marca «Liberado» la pierden). Sin cambio de esquema. */
+function abABase64(buf){
+  const u=new Uint8Array(buf), partes=[];
+  for(let i=0;i<u.length;i+=0x8000) partes.push(String.fromCharCode.apply(null, u.subarray(i,i+0x8000)));
+  return btoa(partes.join(''));
+}
+function base64AAb(t){ const bin=atob(t), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+async function rcInventario(){
+  const refs=espRefs(), claves=adjDisponible()?await adjClaves():new Set(), out={van:[], faltan:[], tam:0};
+  refs.forEach((r,id)=>{ if(claves.has(id)){ out.van.push({id, ...r}); out.tam+=r.tam; } else out.faltan.push({id, ...r}); });
+  return out;
+}
+async function respaldoCompletoJSON(){
+  const inv=await rcInventario(), adjuntos={}; let n=0;
+  for(const r of inv.van){ const g=await adjGet(r.id); if(!g) continue;
+    const {datos, ...resto}=g; adjuntos[r.id]={...resto, datos64:abABase64(datos)}; n++; }
+  return {texto:JSON.stringify({version:3,schemaVersion:SCHEMA_VERSION,appVersion:VERSION,completo:true,config,current,history:hist,adjuntos}), n};
+}
+// Vuelve a guardar los archivos de un respaldo completo. Devuelve {ok, mal, sinLugar}.
+async function restaurarAdjuntos(adj){
+  const out={ok:0, mal:0, sinLugar:false};
+  if(!adj || typeof adj!=='object' || Array.isArray(adj)) return out;
+  const ents=Object.entries(adj); if(!ents.length) return out;
+  if(!adjDisponible()){ out.sinLugar=true; out.mal=ents.length; return out; }
+  for(const [id,a] of ents){
+    if(!id || !a || typeof a!=='object' || typeof a.datos64!=='string'){ out.mal++; continue; }
+    let datos; try{ datos=base64AAb(a.datos64); }catch(e){ out.mal++; continue; }
+    const {datos64, ...resto}=a;
+    if(await adjPut(id, {...resto, nombre:String(resto.nombre||'archivo'), tipo:String(resto.tipo||''), datos})){ out.ok++; if(ui.liberados) delete ui.liberados[id]; }
+    else out.mal++;
+  }
+  if(out.ok && ui.liberados){ const lv=ui.liberados; await metaPatch(m=>{ m.liberados=lv; }); }
+  return out;
+}
+function rcAvisoRestaurado(r){
+  if(!r.ok && !r.mal) return 'Respaldo restaurado';
+  if(r.sinLugar) return 'Respaldo restaurado, pero este navegador no deja guardar los archivos';
+  const a=`${r.ok} archivo${r.ok===1?'':'s'}`;
+  return r.mal ? `Respaldo restaurado con ${a} (${r.mal} no se pudo recuperar)` : `Respaldo restaurado con ${a}`;
+}
+async function sheetRespaldoCompleto(){
+  const inv=await rcInventario(), datos=new Blob([respaldoJSON()]).size, est=Math.round(datos + inv.tam*4/3);
+  const cuenta=t=>inv.van.filter(r=>r.tipo===t).length;
+  const fila=(t,n)=>n?`<li><span>${t}</span><b>${n}</b></li>`:'';
+  const faltan=inv.faltan.length, lib=inv.faltan.filter(r=>ui.liberados?.[r.id]).length;
+  const body=`<p class="sheet-note">Un solo archivo .json con tus datos <b style="color:var(--text)">y los archivos</b> que guardaste en este dispositivo. Sirve para pasar todo a otro teléfono o a la compu: ahí usá «Restaurar respaldo».</p>
+    ${inv.van.length?`<ul class="esp-list rc-list" aria-label="Archivos que van en el respaldo">
+      ${fila('Comprobantes de gastos fijos', cuenta('comp'))}${fila('Tickets de movimientos', cuenta('ticket'))}${fila('Recibos de sueldo', cuenta('recibo'))}
+    </ul>`:`<p class="sheet-note rc-vacio">Todavía no hay archivos guardados en este dispositivo: el respaldo completo va a tener solo tus datos (igual que el de siempre).</p>`}
+    <div class="esp-tot rc-tot"><b>${tamLargo(est)}</b><span>tamaño aproximado del archivo (${inv.van.length} archivo${inv.van.length===1?'':'s'} + datos)</span></div>
+    ${faltan?`<p class="sheet-note rc-faltan" role="note">${faltan===1?'1 archivo no va':`${faltan} archivos no van`} porque no ${faltan===1?'está':'están'} en este dispositivo${lib?` (${lib===faltan?'':`${lib} `}liberado${lib===1?'':'s'} desde «Espacio usado»)`:' (se adjuntaron en otro o se borraron los datos del navegador)'}.</p>`:''}
+    ${est>50*1048576?`<p class="sheet-note rc-grande">Es un archivo grande: puede tardar un poco en armarse y en guardarse.</p>`:''}
+    <div class="msg" aria-live="polite"></div>`;
+  openSheet({title:'Respaldo completo', body, actions:[{label:'Cerrar',cls:'ghost',fn:()=>{}},{label:'Descargar respaldo completo',primary:true,fn:async form=>{
+    const msg=form.querySelector('.msg'); msg.innerHTML='<p class="sheet-note">Armando el archivo…</p>';
+    let r; try{ r=await respaldoCompletoJSON(); }catch(e){ msg.innerHTML='<div class="form-err" role="alert">No se pudo armar el respaldo completo (puede faltar memoria). Probá con el respaldo de siempre y bajá los archivos desde el «Archivo de comprobantes».</div>'; return false; }
+    if(!(await download(`control-mensual-respaldo-completo-${todayISO()}.json`, r.texto, 'application/json'))){ msg.innerHTML=''; return false; }
+    toast(r.n?`Respaldo completo descargado (${r.n} archivo${r.n===1?'':'s'})`:'Respaldo descargado'); await marcarRespaldo();
+  }}]});
+}
 async function marcarRespaldo(){
   const ahora=Date.now(); ui.respaldo={...(ui.respaldo||{}), ultimo:ahora, pospuesto:null};
   await metaPatch(m=>{ m.respaldo={...(m.respaldo||{}), ultimo:ahora, pospuesto:null}; }); render();
@@ -4129,7 +4199,7 @@ function sheetPegar(){
   actions.push({label:'Restaurar',primary:true,fn:async form=>{
     const msg=form.querySelector('.msg'); const r=leerRespaldo(form.texto.value);
     if(r.error){ msg.innerHTML=`<div class="form-err" role="alert">${esc(r.error)}</div>`; form.texto.focus(); return false; }
-    await aplicarRespaldo(r.d); toast('Respaldo restaurado');
+    await aplicarRespaldo(r.d); toast(rcAvisoRestaurado(await restaurarAdjuntos(r.d.adjuntos)));
   }});
   openSheet({title:'Pegar respaldo', body:`<p class="sheet-note">Pegá el texto que copiaste con «Copiar respaldo». Va a <b style="color:var(--text)">reemplazar los datos de este dispositivo</b> (antes la app guarda una copia interna de lo que tenés ahora).</p>
     <textarea class="inp" name="texto" aria-label="Texto del respaldo" spellcheck="false" autocomplete="off" placeholder='{"version":2,"schemaVersion":…}'></textarea>
@@ -4143,7 +4213,8 @@ function sheetMenu(){
     it('analisis','pace','Análisis del mes','Ritmo, lo que más pesa, contra el mes pasado y presupuesto')+
     it('traes','coins',esc(traesTitulo())+', por cuenta','Cuánto quedó en cada banco, en efectivo y en dólares')+
     it('backup','download','Descargar respaldo',esc(respaldoTexto()))+
-    it('restore','upload','Restaurar respaldo','Cargar un archivo .json descargado antes')+
+    it('completo','download','Respaldo completo (con archivos)','Datos más comprobantes, tickets y recibos de este dispositivo')+
+    it('restore','upload','Restaurar respaldo','Cargar un archivo .json descargado antes (también el completo)')+
     it('copiar','copy','Copiar respaldo','Como texto, si no te deja descargar')+
     it('pegar','paste','Pegar respaldo','Recuperar datos desde ese texto')+
     it('csv','table','Exportar mes a Excel','CSV con ingresos, fijos y movimientos')+
@@ -4459,7 +4530,7 @@ document.getElementById('file-import').addEventListener('change', async e=>{
     const d=JSON.parse(await f.text());
     if(!d.config||!d.current) throw 0;
     if((Number(d.schemaVersion)||0) > SCHEMA_VERSION){ toast('Ese respaldo es de una versión más nueva de la app'); e.target.value=''; return; }
-    await aplicarRespaldo(d); toast('Respaldo restaurado');
+    await aplicarRespaldo(d); toast(rcAvisoRestaurado(await restaurarAdjuntos(d.adjuntos)));
   }catch(err){ toast('El archivo no es un respaldo válido'); }
   e.target.value='';
 });
@@ -4484,5 +4555,3 @@ matchMedia('(max-width:720px)').addEventListener?.('change',()=>render());
 </script>
 </body>
 </html>
-
-</body></html>
