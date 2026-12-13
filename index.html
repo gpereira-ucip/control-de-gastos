@@ -287,6 +287,11 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .tag svg{width:12px;height:12px;vertical-align:-2px;margin-right:2px}
 .adj-add{position:relative;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--border);color:var(--primary);font-weight:700;font-size:13.5px;cursor:pointer}
 .adj-add:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+/* v4.10 (ítem 33): arrastrar y soltar archivos en la compu */
+.adj-dnd{display:none;margin-left:8px;color:var(--muted);font-size:12.5px}
+@media (hover:hover) and (pointer:fine){.adj-dnd{display:inline}}
+.row.drop-on,.adj.drop-on{outline:2px dashed var(--primary);outline-offset:-2px;background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
+.row.drop-no{outline:2px dashed var(--muted);outline-offset:-2px}
 .adj-msg{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
 .adj-msg:empty{display:none}
 .adj-msg.err{color:var(--neg)}
@@ -711,8 +716,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.9';
+const VERSION = '4.10';
 const CHANGELOG = [
+  {v:'4.10', fecha:'13 dic 2026', items:[
+    'En la compu, arrastrá una foto o un PDF desde la carpeta y soltalo sobre un gasto fijo o un movimiento: se abre su hoja y queda adjuntado como comprobante o ticket.',
+    'También podés soltarlo sobre el recuadro «Comprobantes» o «Tickets» de una hoja abierta, y soltar varios archivos juntos.',
+    'Mientras arrastrás, el gasto de destino se marca con un borde azul. Si lo soltás sobre un gasto que no se paga este mes, la app te avisa y no adjunta nada.'
+  ]},
   {v:'4.9', fecha:'12 dic 2026', items:[
     'Nuevo «Respaldo completo (con archivos)» en el menú ⋮: un solo archivo con tus datos y además los comprobantes, tickets y recibos de sueldo guardados en este dispositivo.',
     'Antes de descargarlo te dice cuántos archivos van, cuánto pesa y cuáles no puede llevar (los liberados o los que se adjuntaron en otro dispositivo).',
@@ -1858,7 +1868,7 @@ function adjBloque(x, s, op={}){
   if(!adjDisponible()) return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>Comprobantes</b><span>Este navegador no deja guardar archivos dentro de la app${l.length?` (hay ${l.length} anotado${l.length>1?'s':''} desde otro lado)`:''}. Probá abriéndola en Chrome o instalada.</span></div></div>`;
   return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>${op.titulo||'Comprobantes'}</b><span>${op.texto||'Foto o PDF del pago de este mes. Se guarda al instante en este dispositivo.'}</span></div>
     ${l.length?`<ul class="adj-list" aria-label="${op.titulo||'Comprobantes'} de ${esc(x.nombre)}">${l.map(a=>`<li data-adj="${esc(a.id)}">${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)} · ${esc(fechaCorta(a.fecha))}</small></span><button type="button" class="link" data-adj-ver="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-adj-quitar="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>`:''}
-    <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':(op.add||'Adjuntar comprobante')}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label>
+    <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':(op.add||'Adjuntar comprobante')}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label><small class="adj-dnd">o arrastrá el archivo acá</small>
     <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p></div>`;
 }
 function adjRefrescar(form, id, foco){
@@ -2508,30 +2518,33 @@ async function comprimirFoto(file){
 function adjEnlazar(form, id, ctx){
   const ST=()=>ctx?ctx.st():current.gastos[id], RF=foco=>ctx?ctx.refrescar(foco):adjRefrescar(form, id, foco), W=ctx?.palabra||'Comprobante';
   const inp=form.querySelector('#adj-file');
-  if(inp) inp.onchange=async()=>{
-    const file=inp.files && inp.files[0]; inp.value=''; if(!file) return;
-    const pdf=esPDF(file.type,file.name), img=/^image\//.test(file.type);
-    if(!pdf && !img){ adjMsg(form, 'Elegí una foto o un PDF.', true); return; }
-    if(file.size>ADJ_MAX){ adjMsg(form, `El archivo pesa ${tamTxt(file.size)}: el máximo es ${tamTxt(ADJ_MAX)}.`, true); return; }
-    if(!file.size){ adjMsg(form, 'El archivo está vacío.', true); return; }
+  /* v4.10 (ítem 33): agregar un archivo sirve para el botón y para arrastrar y soltar; devuelve true si quedó adjuntado. */
+  const agregar=async(file, varios)=>{
+    const pdf=esPDF(file.type,file.name), img=/^image\//.test(file.type), pre=varios?`«${String(file.name||'archivo').slice(0,60)}»: `:'';
+    if(!pdf && !img){ adjMsg(form, pre ? pre+'no es una foto ni un PDF.' : 'Elegí una foto o un PDF.', true); return false; }
+    if(file.size>ADJ_MAX){ adjMsg(form, `${pre}${pre?'pesa':'El archivo pesa'} ${tamTxt(file.size)}: el máximo es ${tamTxt(ADJ_MAX)}.`, true); return false; }
+    if(!file.size){ adjMsg(form, pre?pre+'está vacío.':'El archivo está vacío.', true); return false; }
     adjMsg(form, img ? 'Preparando la foto…' : 'Guardando…');
     let datos, tipo=pdf?'application/pdf':file.type, nombre=String(file.name||'comprobante').slice(0,120), extra='';
     try{
       const c = img ? await comprimirFoto(file) : null;
       if(c){ datos=await c.blob.arrayBuffer(); tipo='image/jpeg'; nombre=nombre.replace(/\.[a-z0-9]{2,5}$/i,'')+'.jpg'; extra=` (se achicó de ${tamTxt(file.size)} a ${tamTxt(c.blob.size)})`; }
       else datos=await file.arrayBuffer();
-    }catch(e){ adjMsg(form, 'No se pudo leer el archivo. Probá de nuevo.', true); return; }
+    }catch(e){ adjMsg(form, 'No se pudo leer el archivo. Probá de nuevo.', true); return false; }
     const aid='a'+uid()+uid(), a={id:aid, nombre, tipo, tam:datos.byteLength, fecha:todayISO()};
     const ok=await adjPut(aid, {nombre:a.nombre, tipo, datos, gasto:ctx?ctx.ref:id, mes:current.mesLabel, fecha:a.fecha});
-    if(!ok){ adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return; }
-    const st=ST(), cur=current; if(!st){ adjDel(aid); adjMsg(form, ctx?'Ese movimiento ya no está.':'Ese gasto ya no está.', true); return; }
+    if(!ok){ adjMsg(form, 'No se pudo guardar el archivo (puede faltar espacio en el dispositivo).', true); return false; }
+    const st=ST(), cur=current; if(!st){ adjDel(aid); adjMsg(form, ctx?'Ese movimiento ya no está.':'Ese gasto ya no está.', true); return false; }
     (st.adj ||= []).push(a); await saveAll(); render();
     adjMsg(form, `Listo: «${a.nombre}» quedó adjuntado${extra}.`); RF(`[data-adj-ver="${aid}"]`);
     toast(W+' adjuntado', async()=>{
       const t=cur===current ? ST() : null; if(!t){ toast('Ya no se puede deshacer'); return; }
       t.adj=adjDe(t).filter(q=>q.id!==aid); if(!t.adj.length) delete t.adj; await saveAll(); render(); adjDel(aid);
       if(sheetActual?.form===form){ adjMsg(form, ''); RF(); } toast(W+' quitado'); });
+    return true;
   };
+  form._adjAgregar=agregar; form._adjPalabra=W;
+  if(inp) inp.onchange=async()=>{ const file=inp.files && inp.files[0]; inp.value=''; if(file) await agregar(file); };
   form.querySelectorAll('[data-adj-ver]').forEach(b=>b.onclick=()=>ctx?ctx.ver(b.dataset.adjVer):sheetVisor(id, b.dataset.adjVer));
   form.querySelectorAll('[data-adj-quitar]').forEach(b=>b.onclick=async()=>{
     const st=ST(), cur=current, arr=adjDe(st), idx=arr.findIndex(q=>q.id===b.dataset.adjQuitar); if(idx<0) return;
@@ -2546,6 +2559,56 @@ function adjEnlazar(form, id, ctx){
 /* Tickets de los movimientos (v4.7, ítem 30): current.movimientos[i].adj = [{id, nombre, tipo, tam, fecha}] (opcional, como los comprobantes;
    limpiarAdj en normalize). El archivo va al almacén 'adj' con gasto:'m-<id>'. Al cerrar el mes la referencia queda en
    hist[].detalle.adjuntos['m-<id>'] = {nombre:'Ticket · <desc>', mov:true, l}. En el archivo se agrupan por descripción. Sin cambio de esquema. */
+/* Arrastrar y soltar (v4.10, ítem 33): en la compu, soltar fotos o PDF sobre una fila de gasto fijo (del mes) o de movimiento abre su hoja
+   y los adjunta con el mismo camino que «Adjuntar comprobante»/«Adjuntar ticket»; soltarlos sobre una hoja con recuadro de adjuntos
+   los suma ahí. Fuera de esos lugares el navegador no abre el archivo (se evita perder la app). Sin cambio de datos. */
+const dndHayArchivos = e => [...(e.dataTransfer?.types||[])].includes('Files');
+function dndDestino(el){
+  if(!el?.closest) return null;
+  if(sheetActual){ const f=sheetActual.form; return f && f.contains(el) && f.querySelector('#adj-bloque') && f._adjAgregar ? {hoja:true, el:f.querySelector('#adj-bloque')} : null; }
+  const r=el.closest('#app .row[data-key]'); if(!r) return null;
+  const k=r.dataset.key;
+  if(k.startsWith('g-')){ const id=k.slice(2), x=config.gastos.find(g=>g.id===id); if(!x) return null;
+    return current.gastos[id] && tocaEn(x, mesCal()[0]) ? {tipo:'g', id, el:r} : {no:`${x.nombre} no se paga este mes: no se le puede adjuntar un comprobante.`, el:r}; }
+  if(k.startsWith('m-')){ const id=k.slice(2); return current.movimientos.some(m=>m.id===id) ? {tipo:'m', id, el:r} : null; }
+  return null;
+}
+let dndMarca=null, dndEfecto='none';
+function dndMarcar(d){
+  const el=d?.el||null; if(dndMarca===el) return;
+  if(dndMarca) dndMarca.classList.remove('drop-on','drop-no');
+  dndMarca=el; if(el) el.classList.add(d.no?'drop-no':'drop-on');
+}
+async function dndSoltar(d, files){
+  if(d.tipo==='g') sheetGasto(d.id); else if(d.tipo==='m') sheetMovDet(d.id);
+  const f=sheetActual?.form; if(!f || !f._adjAgregar) return 0;
+  const det=f.querySelector('#g-mas'); if(det && !det.open) det.open=true;
+  f.querySelector('#adj-bloque')?.scrollIntoView({block:'nearest'});
+  let ok=0; for(const file of files){ if(sheetActual?.form!==f) break; if(await f._adjAgregar(file, files.length>1)) ok++; }
+  if(files.length>1 && sheetActual?.form===f){
+    const W=f._adjPalabra||'Comprobante', mal=files.length-ok;
+    if(ok) adjMsg(f, `Listo: ${ok===1?'1 archivo quedó adjuntado':ok+' archivos quedaron adjuntados'}${mal?` (${mal===1?'1 no se pudo':mal+' no se pudieron'}: solo fotos o PDF de hasta ${tamTxt(ADJ_MAX)})`:''}.`, false);
+    if(ok>1) toast(`${ok} archivos adjuntados`);
+    else if(ok===0) toast(W==='Ticket'?'No se adjuntó ningún ticket':'No se adjuntó ningún comprobante');
+  }
+  return ok;
+}
+document.addEventListener('dragover', e=>{
+  if(!dndHayArchivos(e)) return; e.preventDefault();
+  const d=adjDisponible() ? dndDestino(e.target) : null; dndMarcar(d);
+  dndEfecto = d && !d.no ? 'copy' : 'none'; try{ e.dataTransfer.dropEffect = dndEfecto; }catch(_){}
+});
+document.addEventListener('dragleave', e=>{ if(dndMarca && (!e.relatedTarget || !dndMarca.contains(e.relatedTarget))) dndMarcar(null); });
+document.addEventListener('dragend', ()=>dndMarcar(null));
+document.addEventListener('drop', e=>{
+  if(!dndHayArchivos(e)) return; e.preventDefault(); dndMarcar(null);
+  const files=[...(e.dataTransfer.files||[])]; if(!files.length) return;
+  if(!adjDisponible()){ toast('Este navegador no deja guardar archivos dentro de la app'); return; }
+  const d=dndDestino(e.target);
+  if(!d){ toast(sheetActual ? 'Esta hoja no tiene adjuntos: soltalo sobre un gasto fijo o un movimiento' : 'Soltá el archivo sobre un gasto fijo o un movimiento para adjuntarlo'); return; }
+  if(d.no){ toast(d.no); return; }
+  dndSoltar(d, files);
+});
 const MOV_ADJ={texto:'Foto o PDF del ticket de esta compra. Se guarda al instante en este dispositivo.', add:'Adjuntar ticket', titulo:'Tickets'};
 const movGrupo = d => 'tk-'+(normTxt(d)||'ticket');
 function sheetMovDet(id, foco){

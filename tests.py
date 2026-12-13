@@ -3416,6 +3416,68 @@ def respaldo_completo(b):
     check(page.locator('.sheet .rc-vacio').count() == 1 and '5 archivos no van' in txt(page, '.sheet .rc-faltan'), 'sin archivos: lo explica')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def arrastrar(b):
+    """(v4.10, ítem 33) Arrastrar y soltar fotos o PDF sobre un gasto fijo, un movimiento o la hoja abierta."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    gs = [{'id': 'ga', 'nombre': 'Luz de prueba', 'estimado': 30000, 'categoria': 'servicios', 'vence': 20, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False},
+          {'id': 'gb', 'nombre': 'Seguro anual de prueba', 'estimado': 90000, 'categoria': 'otros', 'vence': 5, 'nota': '', 'frecuencia': 'anual', 'mesPago': 2, 'debito': False}]
+    movs = [{'id': 'm1', 'desc': 'Supermercado de prueba', 'monto': 45000, 'categoria': 'comida', 'fecha': '2026-12-12', 'ts': 1}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': 31000, 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.9', 'vistoNovedades': ['4.9'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1797000000000, 'base': 0, 'pospuesto': None}}}
+    # arrastra archivos inventados (name, type, bytes) sobre el selector, con los eventos del navegador
+    DRAG = """([sel, files, soltar]) => { const el = document.querySelector(sel); const dt = new DataTransfer();
+        for (const [n, t, size] of files) dt.items.add(new File([new Uint8Array(size).fill(37)], n, {type: t}));
+        const o = {dataTransfer: dt, bubbles: true, cancelable: true};
+        el.dispatchEvent(new DragEvent('dragenter', o)); const ov = new DragEvent('dragover', o); el.dispatchEvent(ov);
+        const r = {prevenido: ov.defaultPrevented, efecto: dndEfecto, marca: el.closest('.drop-on') ? 'on' : el.closest('.drop-no') ? 'no' : ''};
+        if (soltar) el.dispatchEvent(new DragEvent('drop', o)); return r; }"""
+    for w, h, theme in [(1280, 900, 'light'), (1280, 900, 'dark'), (390, 844, 'light')]:
+        label = f'arrastrar {w} {theme}'
+        print(f'\n== Arrastrar y soltar (v4.10, ítem 33) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha='2026-12-13T10:00:00')
+        page.evaluate("window.CM_MAS_ABIERTO = false")
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        r = page.evaluate(DRAG, ['#app [data-key=g-ga] .row-main', [['luz-dic.pdf', 'application/pdf', 5000]], False])
+        check(r['prevenido'] and r['efecto'] == 'copy' and r['marca'] == 'on', f'{label}: el gasto se marca al pasar con un archivo {r}')
+        page.screenshot(path=str(SHOTS / f'arrastrar-{w}-{theme}.png'))
+        page.evaluate(DRAG, ['#app [data-key=g-ga] .row-main', [['luz-dic.pdf', 'application/pdf', 5000]], True]); page.wait_for_timeout(700)
+        check(page.locator('.sheet #adj-bloque').count() == 1 and page.evaluate("document.querySelector('.sheet #g-mas').open"), f'{label}: se abre la hoja del gasto con los adjuntos a la vista')
+        a = get(page, 'current')['gastos']['ga'].get('adj') or []
+        check(len(a) == 1 and a[0]['nombre'] == 'luz-dic.pdf' and a[0]['tipo'] == 'application/pdf' and a[0]['tam'] == 5000, f'{label}: quedó adjuntado {a}')
+        check(page.evaluate(f"adjGet('{a[0]['id']}').then(r => r && r.datos.byteLength)") == 5000 if a else False, f'{label}: el archivo está guardado')
+        check(get(page, 'current')['gastos']['ga']['real'] == 31000 and get(page, 'meta')['schemaVersion'] == 5, f'{label}: datos intactos')
+        check(page.locator('#app .drop-on').count() == 0, f'{label}: la marca se va al soltar')
+        # varios sobre la hoja abierta, uno no es foto ni PDF
+        page.evaluate(DRAG, ['.sheet #adj-bloque', [['foto1.png', 'image/png', 3000], ['planilla.xlsx', 'application/vnd.ms-excel', 900], ['otro.pdf', 'application/pdf', 2000]], True]); page.wait_for_timeout(1200)
+        a = get(page, 'current')['gastos']['ga'].get('adj') or []
+        check(len(a) == 3 and 'planilla.xlsx' not in [x['nombre'] for x in a], f'{label}: soltar varios en la hoja suma los válidos {[x["nombre"] for x in a]}')
+        check('2 archivos quedaron adjuntados' in txt(page, '.sheet #adj-msg') and '1 no se pudo' in txt(page, '.sheet #adj-msg'), f'{label}: mensaje con cuántos ({txt(page, ".sheet #adj-msg")})')
+        no_hscroll(page, w, label)
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        check(page.locator('#app [data-key=g-ga] .tag[title="3 comprobantes"]').count() == 1, f'{label}: la fila muestra el clip con 3')
+        # gasto que no se paga este mes
+        r = page.evaluate(DRAG, ['#app [data-key=g-gb] .row-main', [['seguro.pdf', 'application/pdf', 1000]], True]); page.wait_for_timeout(300)
+        check(r['efecto'] == 'none' and r['marca'] == 'no' and page.locator('.sheet').count() == 0, f'{label}: un gasto de otro mes no acepta {r}')
+        check('no se paga este mes' in txt(page, '#toast') and 'adj' not in (get(page, 'current')['gastos'].get('gb') or {}), f'{label}: avisa y no adjunta')
+        # fuera de una fila: el navegador no abre el archivo y la app avisa
+        r = page.evaluate(DRAG, ['.hero, #app', [['x.pdf', 'application/pdf', 100]], True]); page.wait_for_timeout(200)
+        check(r['prevenido'] and r['efecto'] == 'none' and 'Soltá el archivo sobre un gasto' in txt(page, '#toast'), f'{label}: fuera de una fila no hace nada {r}')
+        # movimiento: queda como ticket
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_timeout(150)
+        page.evaluate(DRAG, ['#app [data-key=m-m1] .row-main', [['ticket.jpg', 'image/jpeg', 0], ['ticket.pdf', 'application/pdf', 1500]], True]); page.wait_for_timeout(900)
+        m = get(page, 'current')['movimientos'][0].get('adj') or []
+        check([x['nombre'] for x in m] == ['ticket.pdf'] and page.locator('.sheet .mov-det').count() == 1, f'{label}: ticket en el movimiento (el vacío no) {m}')
+        check('está vacío' in txt(page, '.sheet #adj-msg') or '1 archivo quedó adjuntado' in txt(page, '.sheet #adj-msg'), f'{label}: mensaje del movimiento ({txt(page, ".sheet #adj-msg")})')
+        page.keyboard.press('Escape'); page.wait_for_timeout(120)
+        # un arrastre de texto (no archivos) no se toca
+        pv = page.evaluate("""() => { const dt = new DataTransfer(); dt.setData('text/plain', 'hola'); const ev = new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true});
+            document.querySelector('#app').dispatchEvent(ev); return ev.defaultPrevented; }""")
+        check(pv is False, f'{label}: arrastrar texto no se intercepta')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3435,7 +3497,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
