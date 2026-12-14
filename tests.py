@@ -8,6 +8,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.11) ficha del proveedor (`ficha`): limpieza, ficha arriba, Copiar, Pagar en línea, Llamar, Deshacer, respaldo
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
   - (v4.1) recibos de sueldo (`recibos`): esquema 5, alta con archivo, faltantes, repetido, visor, descarga, Deshacer
@@ -3478,6 +3479,98 @@ def arrastrar(b):
         check(pv is False, f'{label}: arrastrar texto no se intercepta')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def ficha(b):
+    """(v4.11, ítem 35) Ficha del proveedor: número de cliente, enlace para pagar y teléfono, arriba en la hoja del gasto."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    cg = lambda page, i: next(x for x in get(page, 'config')['gastos'] if x['id'] == i)
+    def g(i, n, m, **kw): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': 10, 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False, **kw}
+    gs = [g('ga', 'Luz de prueba', 40000, cliente='CL-0001', pagoUrl='javascript:alert(1)', tel='abc'),
+          g('gb', 'Gas de prueba', 30000, pagoUrl='www.ejemplo-gas.com.ar/pagar', tel='0800 111 2222'),
+          g('gc', 'Seguro de prueba', 60000, frecuencia='anual', mesPago=2, tel=12345678901234567890123456789012345)]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': gs, 'presupuestos': {}},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': 41000, 'pagado': False}, 'gb': {'real': '', 'pagado': True, 'fechaPago': '2026-12-10'}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.10', 'vistoNovedades': ['4.10'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1797000000000, 'base': 0, 'pospuesto': None}}}
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark'), (390, 844, 'dark')]:
+        label = f'ficha {w} {theme}'
+        print(f'\n== Ficha del proveedor (v4.11, ítem 35) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha='2026-12-14T10:00:00')
+        a, bb, c = cg(page, 'ga'), cg(page, 'gb'), cg(page, 'gc')
+        check(a.get('cliente') == 'CL-0001' and 'pagoUrl' not in a and 'tel' not in a, f'{label}: enlace que no es web y teléfono sin dígitos se limpian {a}')
+        check(bb.get('pagoUrl') == 'https://www.ejemplo-gas.com.ar/pagar' and bb.get('tel') == '0800 111 2222', f'{label}: enlace sin https se completa {bb}')
+        check('tel' not in c, f'{label}: teléfono demasiado largo se limpia {c}')
+        check(get(page, 'meta')['schemaVersion'] == 5 and get(page, 'current')['gastos']['ga']['real'] == 41000, f'{label}: sin cambio de esquema ni pérdida')
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150)
+        # gasto pagado con enlace y teléfono
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gb]'); page.wait_for_selector('.sheet [name=nombre]')
+        check(page.locator('.sheet #ficha-arriba').is_visible() and page.locator('.sheet #ficha-num').count() == 0, f'{label}: ficha arriba sin cliente')
+        check(page.get_attribute('.sheet #ficha-pagar', 'href') == 'https://www.ejemplo-gas.com.ar/pagar' and page.get_attribute('.sheet #ficha-pagar', 'target') == '_blank' and 'noopener' in page.get_attribute('.sheet #ficha-pagar', 'rel'), f'{label}: «Pagar en línea» abre aparte')
+        check(page.get_attribute('.sheet #ficha-llamar', 'href') == 'tel:08001112222' and 'ejemplo-gas.com.ar' in txt(page, '.sheet #ficha-dom'), f'{label}: «Llamar» y dominio')
+        # orden: la ficha va antes de «Más opciones»
+        check(page.evaluate("(() => { const f = document.querySelector('.sheet #ficha-arriba'), m = document.querySelector('.sheet #g-mas'); return !!(f.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING); })()"), f'{label}: la ficha está arriba de «Más opciones»')
+        page.wait_for_timeout(250); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA con la ficha {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.screenshot(path=str(SHOTS / f'ficha-arriba-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # cliente: copiar
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ficha-arriba')
+        check(txt(page, '.sheet #ficha-num') == 'CL-0001' and page.locator('.sheet #ficha-pagar').count() == 0 and page.locator('.sheet #ficha-llamar').count() == 0, f'{label}: solo cliente')
+        page.click('.sheet #ficha-copiar'); page.wait_for_timeout(250)
+        m = txt(page, '.sheet #ficha-msg')
+        check('copiado' in m or 'No se pudo copiar' in m, f'{label}: Copiar responde ({m!r})')
+        check('Cliente CL-0001' in txt(page, '.sheet #ficha-bloque') and txt(page, '.sheet #ir-ficha') == 'Ver o editar', f'{label}: bloque en Más opciones')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # gasto sin ficha (no se paga este mes): cargar
+        page.click('#app .row-main[data-act=edit-gasto][data-id=gc]'); page.wait_for_selector('.sheet [name=nombre]')
+        check(page.locator('.sheet #ficha-arriba').count() == 0 and page.locator('.sheet #ficha-bloque').count() == 1 and txt(page, '.sheet #ir-ficha') == 'Cargar', f'{label}: sin ficha, solo «Cargar» en Más opciones')
+        if not page.evaluate("document.querySelector('.sheet #g-mas').open"): page.click('.sheet #g-mas summary')
+        page.click('.sheet #ir-ficha'); page.wait_for_selector('.sheet [name=pagoUrl]')
+        check(txt(page, '#sheet-title') == 'Ficha de Seguro de prueba', f'{label}: título de la ficha')
+        page.fill('.sheet [name=pagoUrl]', 'esto no es un enlace'); page.fill('.sheet [name=tel]', '12-34')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(150)
+        check(page.get_attribute('.sheet [name=pagoUrl]', 'aria-invalid') == 'true' and page.get_attribute('.sheet [name=tel]', 'aria-invalid') == 'true' and 'tel' not in cg(page, 'gc'), f'{label}: enlace y teléfono inválidos no guardan')
+        page.wait_for_timeout(200); malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA en la hoja de la ficha {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'ficha-hoja-{w}-{theme}.png'))
+        page.fill('.sheet [name=cliente]', ' 99-887 '); page.fill('.sheet [name=pagoUrl]', 'https://pagos.ejemplo.com/?c=1&d=2'); page.fill('.sheet [name=tel]', '+54 11 4000-0000')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(350)
+        c = cg(page, 'gc')
+        check(c.get('cliente') == '99-887' and c.get('pagoUrl') == 'https://pagos.ejemplo.com/?c=1&d=2' and c.get('tel') == '+54 11 4000-0000', f'{label}: ficha guardada {c}')
+        check(txt(page, '#sheet-title') == 'Editar gasto fijo' and page.locator('.sheet #ficha-arriba').is_visible() and 'Ficha del proveedor guardada' in txt(page, '#toast'), f'{label}: vuelve a la hoja del gasto con la ficha arriba')
+        check(page.get_attribute('.sheet #ficha-llamar', 'href') == 'tel:+541140000000', f'{label}: tel con +')
+        page.click('#toast-undo'); page.wait_for_timeout(350)
+        c = cg(page, 'gc')
+        check(not any(k in c for k in ('cliente', 'pagoUrl', 'tel')) and page.locator('.sheet #ficha-arriba').count() == 0, f'{label}: Deshacer deja la ficha como antes {c}')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # el número de cliente es el mismo de «Datos de la factura»; Volver regresa
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-ficha')
+        page.click('.sheet #ir-ficha'); page.wait_for_selector('.sheet [name=pagoUrl]')
+        page.fill('.sheet [name=tel]', '0800 666 4002'); page.fill('.sheet [name=cliente]', 'CL-0002'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(350)
+        page.click('.sheet #ir-fact'); page.wait_for_selector('.sheet [name=consumo]')
+        check(page.input_value('.sheet [name=cliente]') == 'CL-0002', f'{label}: el cliente es el mismo en «Datos de la factura»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-ficha'); page.click('.sheet #ir-ficha'); page.wait_for_selector('.sheet [name=tel]')
+        page.click('.sheet button:has-text("Volver")'); page.wait_for_timeout(200)
+        check(txt(page, '#sheet-title') == 'Editar gasto fijo' and page.input_value('.sheet [name=nombre]') == 'Luz de prueba', f'{label}: Volver regresa a la hoja del gasto')
+        page.fill('.sheet [name=nota]', 'nota'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        a = cg(page, 'ga')
+        check(a.get('tel') == '0800 666 4002' and a.get('cliente') == 'CL-0002' and a['nota'] == 'nota', f'{label}: guardar el gasto no borra la ficha {a}')
+        # vaciar todo borra
+        page.click('#app .row-main[data-act=edit-gasto][data-id=ga]'); page.wait_for_selector('.sheet #ir-ficha'); page.click('.sheet #ir-ficha'); page.wait_for_selector('.sheet [name=tel]')
+        page.fill('.sheet [name=tel]', ''); page.fill('.sheet [name=cliente]', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        a = cg(page, 'ga')
+        check('tel' not in a and 'cliente' not in a and 'borrada' in txt(page, '#toast') and page.locator('.sheet #ficha-arriba').count() == 0, f'{label}: vaciar la borra {a}')
+        page.keyboard.press('Escape'); page.wait_for_timeout(150)
+        # respaldo y recarga
+        rj = page.evaluate("JSON.parse(respaldoJSON())")
+        check(next(x for x in rj['config']['gastos'] if x['id'] == 'gb').get('tel') == '0800 111 2222', f'{label}: la ficha viaja en el respaldo')
+        page.reload(); page.wait_for_selector('.hero')
+        check(cg(page, 'gb').get('pagoUrl') == 'https://www.ejemplo-gas.com.ar/pagar', f'{label}: se recuerda al recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3497,7 +3590,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
