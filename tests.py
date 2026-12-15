@@ -8,6 +8,8 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.12) leer facturas en PDF (`lectura`): lector propio (flate, object streams, ToUnicode, ASCII85), etiquetas, clave, escaneado,
+    muchos totales, hoja para elegir, Deshacer, recarga
   - (v4.11) ficha del proveedor (`ficha`): limpieza, ficha arriba, Copiar, Pagar en línea, Llamar, Deshacer, respaldo
   - (v1.3) doble copia IndexedDB + localStorage: espejo, recuperación si se borra localStorage,
     gana la copia más nueva, datos v1.2 (solo localStorage) pasan a IndexedDB sin pérdida
@@ -3571,6 +3573,105 @@ def ficha(b):
         check(cg(page, 'gb').get('pagoUrl') == 'https://www.ejemplo-gas.com.ar/pagar', f'{label}: se recuerda al recargar')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def pdf_prueba(lineas, modo='plano'):
+    """PDF inventado con texto en posiciones [(x, y, texto)]. modo: plano | flate | a85 | tounicode (object streams) | clave | imagen"""
+    import zlib, base64
+    esc = lambda s: s.encode('cp1252').replace(b'\\', b'\\\\').replace(b'(', b'\\(').replace(b')', b'\\)')
+    if modo == 'tounicode':
+        letras = sorted({c for _, _, s in lineas for c in s}); cod = {c: i + 1 for i, c in enumerate(letras)}
+        cont = b'BT /F1 10 Tf\n' + b''.join(b'1 0 0 1 %d %d Tm <%s> Tj\n' % (x, y, ''.join('%04x' % cod[c] for c in s).encode()) for x, y, s in lineas) + b'ET'
+        cmap = b'1 begincodespacerange <0000> <FFFF> endcodespacerange\n%d beginbfchar\n' % len(cod) + b''.join(b'<%04x> <%04x>\n' % (i, ord(c)) for c, i in cod.items()) + b'endbfchar'
+        dentro = [(1, b'<</Type/Catalog/Pages 2 0 R>>'), (2, b'<</Type/Pages/Kids[3 0 R]/Count 1/Resources<</Font<</F1 5 0 R>>>>>>'), (3, b'<</Type/Page/Parent 2 0 R/Contents 4 0 R>>'), (5, b'<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>')]
+        cab, cuerpo = b'', b''
+        for n, o in dentro: cab += b'%d %d ' % (n, len(cuerpo)); cuerpo += o + b' '
+        st = lambda n, d, ex=b'': b'%d 0 obj<<%s/Filter/FlateDecode/Length %d>>stream\r\n' % (n, ex, len(zlib.compress(d))) + zlib.compress(d) + b'\nendstream endobj\n'
+        return b'%PDF-1.5\n' + st(4, cont) + st(6, cmap) + st(7, cab + cuerpo, b'/Type/ObjStm/N %d/First %d' % (len(dentro), len(cab))) + b'%%EOF'
+    cont = b'0 0 100 100 re f' if modo == 'imagen' else b'q BT /F1 10 Tf\n' + b''.join(b'1 0 0 1 %d %d Tm (%s) Tj\n' % (x, y, esc(s)) for x, y, s in lineas) + b'ET Q'
+    f = b''
+    if modo in ('flate', 'clave'): cont = zlib.compress(cont); f = b'/Filter/FlateDecode'
+    if modo == 'a85': cont = base64.a85encode(zlib.compress(cont)) + b'~>'; f = b'/Filter[/ASCII85Decode/FlateDecode]'
+    return (b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>endobj\n'
+            + b'4 0 obj<<%s/Length %d>>stream\n' % (f, len(cont)) + cont + b'\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>endobj\n'
+            + b'trailer<</Root 1 0 R%s>>\n%%%%EOF' % (b'/Encrypt 9 0 R' if modo == 'clave' else b''))
+
+def lectura(b):
+    """(v4.12, ítem 36) Monto y vencimiento leídos del PDF adjunto: siempre se elige antes de usarlos."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, **kw): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': 'servicios', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False, **kw}
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 500000, 'nota': ''}], 'gastos': [g('ga', 'Luz de prueba', 40000), g('gb', 'Gas de prueba', 30000, vence=5)], 'presupuestos': {}},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'ga': {'real': '', 'pagado': False}, 'gb': {'real': 1000, 'pagado': False, 'fact': {'consumo': 12, 'vence1': '2026-12-05', 'vence2': '2026-12-09'}}},
+                        'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': [{'id': 'm1', 'desc': 'Compra', 'monto': 500, 'categoria': 'comida', 'fecha': '2026-12-03', 'ts': 1}]},
+            'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.11', 'vistoNovedades': ['4.11'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1797000000000, 'base': 0, 'pospuesto': None}}}
+    FACT = [(40, 800, 'Empresa Inventada S.A.'), (40, 760, 'Vencimiento anterior: 17/11/2026'), (300, 760, 'Subtotal $ 40.000,00'), (40, 740, 'IVA 21 % $ 8.400,00'),
+            (40, 700, 'TOTAL A PAGAR'), (300, 700, 'VENCIMIENTO'), (48, 684, '$ 48.400,50'), (305, 684, '18/12/2026'), (40, 60, 'CAE 12345678901234 Vto. CAE: 28/12/2026')]
+    up = lambda n, d: {'name': n, 'mimeType': 'application/pdf', 'buffer': d}
+    print('\n== Leer facturas en PDF (v4.12, ítem 36): lector')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha='2026-12-15T10:00:00')
+    LEE = "async l => { const r = await pdfLineas(new Uint8Array(l).buffer), o = lecturaDe(r.lineas); return {e: r.estado, m: o.monto && o.monto.n, v: o.vence && o.vence.iso, ms: o.montos.map(q => q.n), vs: o.vences.map(q => q.iso), muchos: !!o.muchos}; }"
+    lee = lambda d: page.evaluate(LEE, list(d))
+    for modo in ['plano', 'flate', 'a85', 'tounicode']:
+        o = lee(pdf_prueba(FACT, modo)); check(o['e'] == 'ok' and o['m'] == 48400.5 and o['v'] == '2026-12-18' and '2026-12-28' not in o['vs'] and '2026-11-17' not in o['vs'], f'lector {modo}: total y vencimiento, sin CAE ni anterior {o}')
+    o = lee(pdf_prueba([(40, 700, 'Saldo Actual:   $   454.000,75   U$S   20,00'), (40, 680, 'Vencimiento actual : 02-Dic-26  Pago Minimo: $ 57.050,00')], 'flate')); check(o['m'] == 454000.75 and o['v'] == '2026-12-02', f'lector: saldo en pesos y mes en letras {o}')
+    o = lee(pdf_prueba([(40, 700, '1.er vencimiento 10/12/2026 Total a pagar $ 1,234.50'), (40, 680, '2.º vencimiento 20/12/2026 Total a pagar $ 1,300.00')])); check(o['m'] is None and sorted(o['ms']) == [1234.5, 1300] and o['v'] == '2026-12-10' and o['vs'] == ['2026-12-10', '2026-12-20'], f'lector: dos vencimientos, no elige el monto por vos {o}')
+    o = lee(pdf_prueba([(40, 700, 'Cuota 300000.00'), (40, 660, '10/12/2026'), (400, 660, '350000.00')])); check(o['m'] is None and o['v'] is None and o['ms'][0] == 350000 and o['vs'] == ['2026-12-10'], f'lector: sin rótulos ofrece pero no elige {o}')
+    o = lee(pdf_prueba([(40, 700 - 20 * i, f'TOTAL sector {i} $ {i + 1}00.000,00') for i in range(6)] + [(40, 400, 'Vto: 10/12/2026')])); check(o['muchos'] and o['ms'] == [] and o['v'] == '2026-12-10', f'lector: muchos totales, ninguno sugerido {o}')
+    check(lee(pdf_prueba(FACT, 'clave'))['e'] == 'clave' and lee(pdf_prueba([], 'imagen'))['e'] == 'sintexto' and lee(b'hola')['e'] == 'error', 'lector: con clave, escaneado y archivo que no es PDF')
+    d = pdf_prueba(FACT, 'flate'); check(all(isinstance(lee(d[:n])['e'], str) for n in (20, 200, 330, 420, len(d) - 60)), 'lector: PDF cortado no rompe')
+    check(page.evaluate("[lecFechas('31/02/2026 1-1-26 10 de diciembre de 2026 CUIT 30-12345678-1').map(q => q.iso), lecMontos('CBU 0110123 $ 57.050 USD 20,00 -15,00 15,5 %').map(q => q.n)]") == [['2026-01-01', '2026-12-10'], [57050]], 'lector: fechas imposibles, CUIT, dólares y negativos no cuentan')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (1280, 900, 'dark'), (390, 844, 'dark')]:
+        label = f'lectura {w} {theme}'
+        print(f'\n== Leer facturas en PDF (v4.12, ítem 36) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha='2026-12-15T10:00:00')
+        st = lambda i: get(page, 'current')['gastos'][i]
+        cg = lambda i: next(x for x in get(page, 'config')['gastos'] if x['id'] == i)
+        abrir = lambda i: (page.click(f'#app .row-main[data-act=edit-gasto][data-id={i}]'), page.wait_for_selector('.sheet #adj-bloque'))
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150); abrir('ga')
+        check(page.locator('.sheet #pdf-lec').count() == 0, f'{label}: sin PDF no aparece')
+        page.set_input_files('.sheet #adj-file', files=[up('luz-inventada.pdf', pdf_prueba(FACT, 'flate'))])
+        page.wait_for_selector('.sheet #ir-lec:has-text("Revisar y usar")')
+        check('$ 48.400,50' in txt(page, '.sheet #pdf-lec') and 'vence el 18/12' in txt(page, '.sheet #pdf-lec'), f'{label}: al adjuntar muestra lo que leyó ({txt(page, ".sheet #pdf-lec")!r})')
+        check(st('ga')['real'] == '' and 'fact' not in st('ga') and len(st('ga')['adj']) == 1, f'{label}: adjuntar no carga nada solo')
+        no_hscroll(page, w, label + ' hoja')
+        page.locator('.sheet #pdf-lec').scroll_into_view_if_needed(); page.wait_for_timeout(100)
+        page.screenshot(path=f'{SHOTS}/lectura-bloque-{w}-{theme}.png')
+        page.click('.sheet #ir-lec'); page.wait_for_selector('.sheet fieldset.lec')
+        check(page.locator('.sheet [name=lecMonto]:checked').get_attribute('value') == '0' and page.locator('.sheet [name=lecVence]:checked').get_attribute('value') == '0', f'{label}: «total a pagar» y vencimiento vienen elegidos')
+        check(page.locator('.sheet #lec-dia').is_visible() and 'día 18' in txt(page, '.sheet #lec-dia') and page.is_checked('.sheet [name=lecDia]'), f'{label}: ofrece el día 18 como vencimiento')
+        no_hscroll(page, w, label + ' elegir')
+        check(page.evaluate("[...document.querySelectorAll('.sheet .lec-op')].every(e => e.getBoundingClientRect().height >= 44)"), f'{label}: opciones cómodas de tocar')
+        page.wait_for_timeout(700); page.screenshot(path=f'{SHOTS}/lectura-elegir-{w}-{theme}.png')
+        page.check('.sheet [name=lecMonto][value=""]'); page.check('.sheet [name=lecVence][value=""]'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(100)
+        check('Elegí un monto' in txt(page, '.sheet #lec-err') and st('ga')['real'] == '' and not page.locator('.sheet #lec-dia').is_visible(), f'{label}: sin elegir nada, avisa y no guarda')
+        page.check('.sheet [name=lecMonto][value="0"]'); page.check('.sheet [name=lecVence][value="0"]')
+        page.click('.sheet .actions [type=submit]'); page.wait_for_selector('.sheet [name=real]')
+        check(st('ga')['real'] == 48400.5 and st('ga')['fact'] == {'vence1': '2026-12-18'} and cg('ga')['vence'] == 18 and st('ga')['pagado'] is False, f'{label}: monto y vencimiento cargados {st("ga")}')
+        check(page.input_value('.sheet [name=real]') == '48.400,5' or page.input_value('.sheet [name=real]') == '48.400,50', f'{label}: la hoja muestra el monto ({page.input_value(".sheet [name=real]")})')
+        page.click('.toast button'); page.wait_for_timeout(250)
+        check(st('ga')['real'] == '' and 'fact' not in st('ga') and cg('ga')['vence'] == '' and len(st('ga')['adj']) == 1, f'{label}: Deshacer vuelve todo atrás {st("ga")}')
+        page.click('.sheet #ir-lec'); page.wait_for_selector('.sheet fieldset.lec'); page.click('.sheet .actions [type=submit]'); page.wait_for_selector('.sheet [name=real]')
+        page.keyboard.press('Escape'); page.reload(); page.wait_for_selector('.hero')
+        check(st('ga')['real'] == 48400.5 and cg('ga')['vence'] == 18 and get(page, 'meta')['schemaVersion'] == 5, f'{label}: queda después de recargar, sin cambio de esquema')
+        # segundo gasto: datos previos, otro mes, clave y varios PDF
+        page.click('.nav [data-tab=fijos]'); page.wait_for_timeout(150); abrir('gb')
+        page.set_input_files('.sheet #adj-file', files=[up('enero.pdf', pdf_prueba([(40, 700, 'Importe total $ 2.000,00'), (40, 660, 'Vto. 07/01/2027')]))]); page.wait_for_selector('.sheet #ir-lec:has-text("Revisar")')
+        page.click('.sheet #ir-lec'); page.wait_for_selector('.sheet fieldset.lec')
+        check(page.locator('.sheet #lec-otro').is_visible() and not page.locator('.sheet #lec-dia').is_visible() and 'Ahora: $ 1.000,00' in txt(page, '.sheet fieldset.lec'), f'{label}: avisa si la fecha es de otro mes')
+        page.check('.sheet [name=lecVence][value=""]'); page.click('.sheet .actions [type=submit]'); page.wait_for_selector('.sheet [name=real]')
+        check(st('gb')['real'] == 2000 and st('gb')['fact'] == {'consumo': 12, 'vence1': '2026-12-05', 'vence2': '2026-12-09'} and cg('gb')['vence'] == 5, f'{label}: solo el monto; el resto queda igual {st("gb")}')
+        page.set_input_files('.sheet #adj-file', files=[up('tarjeta.pdf', pdf_prueba(FACT, 'clave'))]); page.wait_for_function("document.querySelector('.sheet #pdf-lec')?.innerText.includes('tiene clave')")
+        check(page.locator('.sheet #ir-lec').count() == 0, f'{label}: con clave avisa y no ofrece leer')
+        page.evaluate("sheetLectura('gb', current.gastos.gb.adj[1].id)"); page.wait_for_selector('.sheet [name=lecArch]')
+        check('tiene clave' in txt(page, '.sheet #lec-nota') and page.locator('.sheet fieldset.lec').count() == 0, f'{label}: hoja de un PDF con clave')
+        page.select_option('.sheet [name=lecArch]', index=0); page.wait_for_selector('.sheet fieldset.lec')
+        check('$ 2.000,00' in txt(page, '.sheet fieldset.lec'), f'{label}: se puede cambiar de archivo')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        page.evaluate("sheetMovDet('m1')"); page.wait_for_selector('.sheet #adj-file', state='attached')
+        page.set_input_files('.sheet #adj-file', files=[up('ticket.pdf', pdf_prueba(FACT))]); page.wait_for_selector('.sheet [data-adj-ver]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet #pdf-lec').count() == 0, f'{label}: los tickets de movimientos no cambian')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3590,7 +3691,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

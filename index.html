@@ -296,6 +296,17 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .adj-msg:empty{display:none}
 .adj-msg.err{color:var(--neg)}
 .sug.parc{align-items:center}
+/* v4.12 (ítem 36): leer la factura en PDF */
+.adj .sug.lec{margin-top:8px;background:var(--surface);border:1px solid var(--border)}
+fieldset.lec{border:0;margin:0 0 14px;padding:0;min-width:0;display:flex;flex-direction:column;gap:6px}
+fieldset.lec legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:700;color:var(--muted)}
+.lec-op{display:flex;align-items:center;gap:10px;min-height:48px;padding:7px 12px;border:1px solid var(--border);border-radius:11px;background:var(--surface);cursor:pointer}
+.lec-op input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--primary)}
+.lec-op span{display:flex;flex-direction:column;min-width:0}
+.lec-op b{font-size:14.5px;font-variant-numeric:tabular-nums}.lec-op small{font-size:12.5px;color:var(--muted)}
+.lec-op:has(input:checked){border-color:var(--primary);background:color-mix(in srgb,var(--primary) 8%,var(--surface))}
+.lec-op:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+#lec-err{margin:8px 0 0;font-size:13px;color:var(--neg)}#lec-err:empty{display:none}
 .ficha{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:color-mix(in srgb,var(--primary) 6%,var(--surface))}
 .ficha-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .ficha-h .link{text-transform:none;letter-spacing:0;font-size:12.5px;padding:2px 4px}
@@ -728,8 +739,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.11';
+const VERSION = '4.12';
 const CHANGELOG = [
+  {v:'4.12', fecha:'15 dic 2026', items:[
+    'La app lee la factura: cuando adjuntás un PDF en un gasto fijo, busca el total a pagar y el vencimiento y te los muestra. Tocá «Revisar y usar» para cargarlos.',
+    'Nada se carga solo: elegís el monto y la fecha (o «No cambiar»), y tenés «Deshacer». El PDF se lee en tu dispositivo, no se manda a ningún lado.',
+    'Si el PDF tiene clave (como los resúmenes de las tarjetas) o es una hoja escaneada, te avisa y lo cargás a mano como siempre.'
+  ]},
   {v:'4.11', fecha:'14 dic 2026', items:[
     'Nueva «Ficha del proveedor» en cada gasto fijo (en «Más opciones»): número de cliente, enlace para pagar y teléfono.',
     'Cuando la ficha tiene algo, la hoja del gasto lo muestra arriba, a mano al pagar: «Copiar» el número de cliente, «Pagar en línea» (abre la página de pago) y «Llamar».',
@@ -1889,7 +1905,7 @@ function adjBloque(x, s, op={}){
   return `<div class="adj" id="adj-bloque"><div class="adj-h"><b>${op.titulo||'Comprobantes'}</b><span>${op.texto||'Foto o PDF del pago de este mes. Se guarda al instante en este dispositivo.'}</span></div>
     ${l.length?`<ul class="adj-list" aria-label="${op.titulo||'Comprobantes'} de ${esc(x.nombre)}">${l.map(a=>`<li data-adj="${esc(a.id)}">${svg(esPDF(a.tipo,a.nombre)?'doc':'image')}<span class="adj-n"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><small>${esPDF(a.tipo,a.nombre)?'PDF':'Imagen'} · ${tamTxt(a.tam)} · ${esc(fechaCorta(a.fecha))}</small></span><button type="button" class="link" data-adj-ver="${esc(a.id)}" aria-label="Ver ${esc(a.nombre)}">Ver</button><button type="button" class="link" data-adj-quitar="${esc(a.id)}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>`:''}
     <label class="adj-add">${svg('clip')}<span>${l.length?'Adjuntar otro':(op.add||'Adjuntar comprobante')}</span><input type="file" id="adj-file" class="sr-only" accept="image/*,application/pdf"></label><small class="adj-dnd">o arrastrá el archivo acá</small>
-    <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p></div>`;
+    <p class="adj-msg" id="adj-msg" role="status" aria-live="polite"></p>${op.titulo?'':lecturaBloque(s)}</div>`;
 }
 function adjRefrescar(form, id, foco){
   const b=form.querySelector('#adj-bloque'), x=config.gastos.find(g=>g.id===id); if(!b || !x) return;
@@ -2557,13 +2573,14 @@ function adjEnlazar(form, id, ctx){
     const st=ST(), cur=current; if(!st){ adjDel(aid); adjMsg(form, ctx?'Ese movimiento ya no está.':'Ese gasto ya no está.', true); return false; }
     (st.adj ||= []).push(a); await saveAll(); render();
     adjMsg(form, `Listo: «${a.nombre}» quedó adjuntado${extra}.`); RF(`[data-adj-ver="${aid}"]`);
+    if(pdf && !ctx) lecturaAlAdjuntar(form, id, aid);
     toast(W+' adjuntado', async()=>{
       const t=cur===current ? ST() : null; if(!t){ toast('Ya no se puede deshacer'); return; }
       t.adj=adjDe(t).filter(q=>q.id!==aid); if(!t.adj.length) delete t.adj; await saveAll(); render(); adjDel(aid);
       if(sheetActual?.form===form){ adjMsg(form, ''); RF(); } toast(W+' quitado'); });
     return true;
   };
-  form._adjAgregar=agregar; form._adjPalabra=W;
+  form._adjAgregar=agregar; form._adjPalabra=W; if(!ctx) lecturaEnlazar(form, id);
   if(inp) inp.onchange=async()=>{ const file=inp.files && inp.files[0]; inp.value=''; if(file) await agregar(file); };
   form.querySelectorAll('[data-adj-ver]').forEach(b=>b.onclick=()=>ctx?ctx.ver(b.dataset.adjVer):sheetVisor(id, b.dataset.adjVer));
   form.querySelectorAll('[data-adj-quitar]').forEach(b=>b.onclick=async()=>{
@@ -2575,6 +2592,273 @@ function adjEnlazar(form, id, ctx){
       reinsertar(t.adj ||= [], idx, a); await saveAll(); render();
       if(sheetActual?.form===form) RF(); toast(W+' recuperado'); });
   });
+}
+/* Lectura sugerida de facturas en PDF (v4.12, ítem 36): lector propio y chico, sin librerías ni red: todo pasa en este dispositivo.
+   Alcanza para PDF con texto (flate, ASCII85/Hex, object streams, ToUnicode, formularios). Con clave o escaneados: se avisa y no se inventa.
+   Nunca guarda nada solo: sheetLectura muestra los montos y fechas encontrados y Gonzalo elige. Sin cambio de esquema
+   (usa current.gastos[id].real y .fact.vence1). LECT = caché en memoria por id de adjunto. */
+const PDF_TOPE=24*1024*1024, PDF_PAGS=6;
+const LECT=new Map();
+const lecturaPosible = () => typeof DecompressionStream==='function';
+function pdfTexto1(u8){ const p=[]; for(let i=0;i<u8.length;i+=32768) p.push(String.fromCharCode.apply(null, u8.subarray(i,i+32768))); return p.join(''); }
+function pdfBytes(s){ const u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i)&255; return u; }
+async function pdfInflar(s, presu){
+  for(const modo of ['deflate','deflate-raw']){
+    const partes=[]; let n=0;
+    try{
+      const ds=new DecompressionStream(modo), w=ds.writable.getWriter(), rd=ds.readable.getReader();
+      w.write(pdfBytes(modo==='deflate'?s:s.slice(2))).catch(()=>{}); w.close().catch(()=>{});
+      for(;;){ const {done,value}=await rd.read(); if(done) break; n+=value.length; presu.n-=value.length; if(presu.n<0){ rd.cancel().catch(()=>{}); throw new Error('tope'); } partes.push(value); }
+    }catch(e){ if(e.message==='tope') throw e; }
+    if(n) return partes.map(pdfTexto1).join('');
+  }
+  return '';
+}
+/* Lee valores PDF desde una posición: números, '/Nombre', {s:texto}, {r:objeto}, listas, diccionarios (Map) y {op:'Tj'}. */
+function pdfLector(s, pos){
+  const ES=/[\0\t\n\f\r ]/, FIN=/[\0\t\n\f\r ()<>\[\]{}\/%]/;
+  const L={pos:pos||0};
+  const salta=()=>{ for(;;){ const c=s[L.pos]; if(c===undefined) return; if(ES.test(c)) L.pos++; else if(c==='%'){ while(L.pos<s.length && s[L.pos]!=='\n' && s[L.pos]!=='\r') L.pos++; } else return; } };
+  const palabra=()=>{ const a=L.pos; while(L.pos<s.length && !FIN.test(s[L.pos])) L.pos++; return s.slice(a,L.pos); };
+  L.salta=salta;
+  L.leer=(ops, prof=0)=>{
+    salta(); const c=s[L.pos]; if(c===undefined || prof>40) return undefined;
+    if(c==='/'){ L.pos++; return '/'+palabra().replace(/#([0-9a-f]{2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16))); }
+    if(c==='('){ L.pos++; let n=1, o='';
+      for(;;){ const d=s[L.pos++]; if(d===undefined) break;
+        if(d==='\\'){ const e=s[L.pos++]; if(/[0-7]/.test(e||'')){ let q=e; while(q.length<3 && /[0-7]/.test(s[L.pos]||'')) q+=s[L.pos++]; o+=String.fromCharCode(parseInt(q,8)&255); }
+          else if(e==='\r'){ if(s[L.pos]==='\n') L.pos++; } else if(e!=='\n') o+=({n:'\n',r:'\r',t:'\t',b:'\b',f:'\f'})[e] ?? (e||''); }
+        else if(d==='(') { n++; o+=d; } else if(d===')'){ if(!--n) break; o+=d; } else o+=d; }
+      return {s:o}; }
+    if(c==='<'){
+      if(s[L.pos+1]==='<'){ L.pos+=2; const m=new Map();
+        for(;;){ salta(); if(s[L.pos]===undefined) break; if(s.startsWith('>>',L.pos)){ L.pos+=2; break; }
+          const k=L.leer(ops,prof+1); if(typeof k!=='string' || k[0]!=='/'){ if(k===undefined) break; continue; } salta(); if(s.startsWith('>>',L.pos)) continue; m.set(k.slice(1), L.leer(ops,prof+1)); }
+        return m; }
+      const f=s.indexOf('>',L.pos); let h=s.slice(L.pos+1, f<0?s.length:f).replace(/[^0-9a-f]/gi,''); L.pos = f<0 ? s.length : f+1; if(h.length%2) h+='0';
+      return {s:h.replace(/../g, q=>String.fromCharCode(parseInt(q,16)))}; }
+    if(c==='['){ L.pos++; const a=[]; for(;;){ salta(); if(s[L.pos]===undefined) break; if(s[L.pos]===']'){ L.pos++; break; } const v=L.leer(ops,prof+1); if(v===undefined) break; a.push(v); } return a; }
+    if(/[)>\]{}]/.test(c)){ L.pos++; return {op:c}; }
+    const w=palabra();
+    if(/^[+-]?(\d+\.?\d*|\.\d+)$/.test(w)){
+      if(!ops && /^\d+$/.test(w)){ const m=/^[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R(?![A-Za-z0-9])/.exec(s.substr(L.pos,40)); if(m){ L.pos+=m[0].length; return {r:+w}; } }
+      return Number(w); }
+    if(w==='true') return true; if(w==='false') return false; if(w==='null') return null;
+    return {op:w||s[L.pos++]}; };
+  return L;
+}
+function pdfA85(s){
+  let o='', g=[]; s=s.replace(/\s+/g,'').replace(/^<~/,''); const f=s.indexOf('~'); if(f>=0) s=s.slice(0,f);
+  const saca=(a,n)=>{ let v=0; a.forEach(x=>v=v*85+x); for(let i=3;i>=4-n;i--) o+=String.fromCharCode(Math.floor(v/Math.pow(256,i))&255); };
+  for(const c of s){ if(c==='z' && !g.length){ o+='\0\0\0\0'; continue; } g.push(c.charCodeAt(0)-33); if(g.length===5){ saca(g,4); g=[]; } }
+  if(g.length>1){ const n=g.length-1; while(g.length<5) g.push(84); saca(g,n); }
+  return o;
+}
+const PDF_GLIFOS={space:' ',period:'.',comma:',',colon:':',semicolon:';',slash:'/',hyphen:'-',minus:'-',endash:'-',emdash:'-',dollar:'$',percent:'%',parenleft:'(',parenright:')',asterisk:'*',plus:'+',equal:'=',numbersign:'#',ampersand:'&',quotesingle:"'",quoteright:"'",underscore:'_',degree:'°',ordmasculine:'º',ordfeminine:'ª',
+  zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',aacute:'á',eacute:'é',iacute:'í',oacute:'ó',uacute:'ú',ntilde:'ñ',udieresis:'ü',Aacute:'Á',Eacute:'É',Iacute:'Í',Oacute:'Ó',Uacute:'Ú',Ntilde:'Ñ',nbspace:' '};
+function pdfCMap(t){
+  const m=new Map(), u=h=>{ let o=''; h=h.replace(/\s/g,''); for(let i=0;i+3<h.length;i+=4) o+=String.fromCharCode(parseInt(h.substr(i,4),16)); return o; };
+  let largo=0; const cs=/begincodespacerange([\s\S]*?)endcodespacerange/.exec(t); if(cs){ const q=/<\s*([0-9a-f]+)/i.exec(cs[1]); if(q) largo=Math.ceil(q[1].length/2); }
+  for(const b of t.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) for(const q of b[1].matchAll(/<([0-9a-f\s]+)>\s*<([0-9a-f\s]*)>/gi)) m.set(parseInt(q[1],16), u(q[2]));
+  for(const b of t.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) for(const q of b[1].matchAll(/<([0-9a-f]+)>\s*<([0-9a-f]+)>\s*(?:<([0-9a-f\s]+)>|\[([^\]]*)\])/gi)){
+    const a=parseInt(q[1],16), z=Math.min(parseInt(q[2],16), a+65535);
+    if(q[3]){ const b0=u(q[3]); for(let i=a;i<=z;i++) m.set(i, b0.slice(0,-1)+String.fromCharCode(b0.charCodeAt(b0.length-1)+i-a)); }
+    else [...q[4].matchAll(/<([0-9a-f\s]+)>/gi)].forEach((h,i)=>{ if(a+i<=z) m.set(a+i,u(h[1])); }); }
+  return {m, largo};
+}
+/* Devuelve {estado:'ok'|'clave'|'sintexto'|'error', lineas:[{pag, t, x:[posición de cada letra], y}]} */
+async function pdfLineas(datos){
+  try{
+    const s=pdfTexto1(new Uint8Array(datos)); if(!/%PDF-/.test(s.slice(0,1024))) return {estado:'error', lineas:[]};
+    const presu={n:PDF_TOPE}, obj=new Map(), re=/(\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+obj(?![a-z])/g; let m;
+    if(/\/Encrypt[\0\t\n\f\r ]*(\d+[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R|<<)/.test(s)) return {estado:'clave', lineas:[]};
+    const pend=[];
+    while((m=re.exec(s))){
+      const L=pdfLector(s, re.lastIndex), v=L.leer(false); L.salta(); const o={v};
+      if(v instanceof Map && s.startsWith('stream',L.pos)){
+        let a=L.pos+6; if(s[a]==='\r') a++; if(s[a]==='\n') a++;
+        const n=v.get('Length'); let z = typeof n==='number' && /^\s*endstream/.test(s.substr(a+n,20)) ? a+n : s.indexOf('endstream',a); if(z<0) z=s.length;
+        o.a=a; o.z=z; re.lastIndex=z; if(v.get('Type')==='/ObjStm') pend.push(o);
+      } else re.lastIndex=Math.max(re.lastIndex, v===undefined?0:L.pos);
+      obj.set(+m[1], o); }
+    const ver = v => { for(let i=0;i<20 && v && typeof v==='object' && 'r' in v;i++) v=obj.get(v.r)?.v; return v; };
+    const flujo = async ref => { const o = ref && ref.r!=null ? obj.get(ref.r) : ref; if(!o || o.a==null) return '';
+      let d=s.slice(o.a,o.z), f=ver(o.v.get('Filter')); f = f==null ? [] : Array.isArray(f) ? f.map(ver) : [f];
+      for(const k of f){
+        if(k==='/FlateDecode'||k==='/Fl') d=await pdfInflar(d,presu);
+        else if(k==='/ASCII85Decode'||k==='/A85') d=pdfA85(d);
+        else if(k==='/ASCIIHexDecode'||k==='/AHx') d=d.replace(/>[\s\S]*$/,'').replace(/[^0-9a-f]/gi,'').replace(/../g,q=>String.fromCharCode(parseInt(q,16)));
+        else return ''; }
+      return d; };
+    for(const o of pend){ const d=await flujo(o), n=ver(o.v.get('N')), p=ver(o.v.get('First')); if(!d || !(n>0)) continue;
+      const c=d.slice(0,p).trim().split(/\s+/).map(Number); for(let i=0;i<n;i++) if(!obj.has(c[2*i])) obj.set(c[2*i], {v:pdfLector(d, p+c[2*i+1]).leer(false)}); }
+    const D = v => { v=ver(v); return v instanceof Map ? v : null; };
+    let pags=[]; const vistos=new Set();
+    const baja=(v,res,n)=>{ const d=D(v); if(!d || vistos.has(d) || n>30) return; vistos.add(d); const r=D(d.get('Resources'))||res; const k=ver(d.get('Kids'));
+      if(Array.isArray(k)) k.forEach(q=>baja(q,r,n+1)); else if(d.get('Type')==='/Page' || d.has('Contents')) pags.push({d,r}); };
+    for(const o of obj.values()) if(o.v instanceof Map && o.v.get('Type')==='/Catalog') baja(o.v.get('Pages'),null,0);
+    if(!pags.length) for(const o of obj.values()) if(o.v instanceof Map && o.v.get('Type')==='/Page') pags.push({d:o.v, r:D(o.v.get('Resources'))});
+    const fuentes=new Map();
+    const fuente=async d=>{ if(!d) return null; if(fuentes.has(d)) return fuentes.get(d);
+      const f={dos:d.get('Subtype')==='/Type0', map:null, enc:null, w:null, c0:0}; fuentes.set(d,f);
+      const tu=d.get('ToUnicode'); if(tu && tu.r!=null){ const c=pdfCMap(await flujo(tu)); if(c.m.size){ f.map=c.m; if(c.largo===2 && f.dos) f.dos=true; else if(c.largo===1 && f.dos) f.uno=true; } }
+      if(!f.dos){ const e=ver(d.get('Encoding')), base=e instanceof Map ? ver(e.get('BaseEncoding')) : e;
+        f.enc=new TextDecoder(base==='/MacRomanEncoding'?'macintosh':'windows-1252'); f.dif=new Map();
+        const di = e instanceof Map ? ver(e.get('Differences')) : null; if(Array.isArray(di)){ let c=0; di.map(ver).forEach(q=>{ if(typeof q==='number') c=q; else if(typeof q==='string'){ const g=q.slice(1), u=/^uni([0-9A-F]{4})/.exec(g); f.dif.set(c++, PDF_GLIFOS[g] ?? (u?String.fromCharCode(parseInt(u[1],16)):(g.length===1?g:''))); } }); }
+        const w=ver(d.get('Widths')); if(Array.isArray(w)){ f.w=w.map(ver); f.c0=Number(ver(d.get('FirstChar')))||0; } }
+      return f; };
+    const letras=(f,t)=>{ const o=[], paso=f&&f.dos&&!f.uno?2:1;
+      for(let i=0;i+paso<=t.length;i+=paso){ const c=paso===2?(t.charCodeAt(i)<<8|t.charCodeAt(i+1)):t.charCodeAt(i); let ch;
+        if(f?.map?.has(c)) ch=f.map.get(c); else if(f?.dos) ch=''; else if(f?.dif?.has(c)) ch=f.dif.get(c); else ch=(f?.enc||(f&&(f.enc=new TextDecoder('windows-1252')))||new TextDecoder('windows-1252')).decode(new Uint8Array([c]));
+        const w=f?.w && typeof f.w[c-f.c0]==='number' ? f.w[c-f.c0]/1000 : .5; o.push({ch:ch==='\xa0'?' ':ch, w, esp:paso===1&&c===32}); }
+      return o; };
+    const mul=(a,b)=>[a[0]*b[0]+a[1]*b[2],a[0]*b[1]+a[1]*b[3],a[2]*b[0]+a[3]*b[2],a[2]*b[1]+a[3]*b[3],a[4]*b[0]+a[5]*b[2]+b[4],a[4]*b[1]+a[5]*b[3]+b[5]];
+    const lineas=[]; let pasos=0;
+    for(let p=0;p<Math.min(pags.length,PDF_PAGS);p++){
+      const trozos=[];
+      const correr=async(t,res,ctm,n)=>{
+        const L=pdfLector(t,0), pila=[]; let a=[], T=[1,0,0,1,0,0], TL=T, F=null, tam=1, tc=0, tw=0, th=1, ld=0, ts=0;
+        const fs=D(res?.get('Font')), xo=D(res?.get('XObject'));
+        const pone=str=>{ const ls=letras(F,str); for(const q of ls){ const M=mul([tam*th,0,0,tam,0,ts],mul(T,ctm)), alto=Math.hypot(M[2],M[3])||1;
+            const av=(q.w*tam+tc+(q.esp?tw:0))*th; const M2=mul([1,0,0,1,av,0],T), fin=mul(M2,ctm);
+            if(q.ch && Math.abs(M[1])<=Math.abs(M[0])) trozos.push({x:M[4], y:M[5], x2:fin[4], h:alto, c:q.ch}); T=M2; } };
+        const nl=(x,y)=>{ TL=mul([1,0,0,1,x,y],TL); T=TL; };
+        for(;;){ if(++pasos>400000) return; const v=L.leer(true); if(v===undefined) break;
+          if(!(v && typeof v==='object' && 'op' in v)){ a.push(v); if(a.length>60) a.shift(); continue; }
+          const N=i=>Number(a[i])||0, S=i=>a[i]&&typeof a[i].s==='string'?a[i].s:'';
+          switch(v.op){
+            case 'q': if(pila.length<200) pila.push([ctm,F,tam,tc,tw,th,ld,ts]); break;
+            case 'Q': if(pila.length) [ctm,F,tam,tc,tw,th,ld,ts]=pila.pop(); break;
+            case 'cm': if(a.length>=6) ctm=mul(a.slice(-6).map(Number),ctm); break;
+            case 'BT': T=TL=[1,0,0,1,0,0]; break;
+            case 'Tf': tam=N(1)||1; F=typeof a[0]==='string' ? await fuente(D(fs?.get(a[0].slice(1)))) : null; break;
+            case 'Td': nl(N(0),N(1)); break; case 'TD': ld=-N(1); nl(N(0),N(1)); break;
+            case 'Tm': if(a.length>=6){ TL=a.slice(-6).map(Number); T=TL; } break;
+            case 'T*': nl(0,-ld); break; case 'TL': ld=N(0); break; case 'Tc': tc=N(0); break; case 'Tw': tw=N(0); break; case 'Tz': th=(N(0)||100)/100; break; case 'Ts': ts=N(0); break;
+            case 'Tj': pone(S(0)); break; case "'": nl(0,-ld); pone(S(0)); break; case '"': tw=N(0); tc=N(1); nl(0,-ld); pone(S(2)); break;
+            case 'TJ': (Array.isArray(a[0])?a[0]:[]).forEach(q=>{ if(typeof q==='number') T=mul([1,0,0,1,-q/1000*tam*th,0],T); else if(q && typeof q.s==='string') pone(q.s); }); break;
+            case 'Do': { const r=typeof a[0]==='string' ? xo?.get(a[0].slice(1)) : null, o=r&&r.r!=null?obj.get(r.r):null;
+              if(o && o.v instanceof Map && o.v.get('Subtype')==='/Form' && n<6){ const mx=ver(o.v.get('Matrix')); await correr(await flujo(r), D(o.v.get('Resources'))||res, Array.isArray(mx)&&mx.length===6?mul(mx.map(Number),ctm):ctm, n+1); } break; }
+            case 'BI': { const q=/[\s]EI(?=[\s]|$)/g; q.lastIndex=L.pos; const z=q.exec(t); L.pos=z?z.index+3:t.length; break; }
+          }
+          a=[]; } };
+      const c=ver(pags[p].d.get('Contents')), refs=Array.isArray(c)?c:[pags[p].d.get('Contents')]; let t='';
+      for(const r of refs) t+=await flujo(r)+'\n';
+      await correr(t, pags[p].r, [1,0,0,1,0,0], 0);
+      // renglones: letras con casi la misma altura, de izquierda a derecha; hueco grande = separador
+      trozos.sort((a,b)=>b.y-a.y); const ren=[];
+      for(const q of trozos){ const r=ren[ren.length-1]; if(r && Math.abs(r.y-q.y)<=Math.max(1.5,Math.min(r.h,q.h)*.35)) r.l.push(q); else ren.push({y:q.y,h:q.h,l:[q]}); }
+      for(const r of ren){ r.l.sort((a,b)=>a.x-b.x); let tx='', xs=[], ant=null;
+        for(const q of r.l){ if(ant && ant.c===q.c && Math.abs(ant.x-q.x)<q.h*.08) continue; // negrita simulada: la misma letra dos veces
+          if(ant){ const g=q.x-ant.x2; if(g>q.h*1.2){ tx+='   '; xs.push(q.x,q.x,q.x); } else if(g>q.h*.18 && !/\s$/.test(tx) && q.c!==' '){ tx+=' '; xs.push(q.x); } }
+          for(const k of q.c){ tx+=k; for(let j=0;j<k.length;j++) xs.push(q.x); } ant=q; }
+        if(tx.trim()) lineas.push({pag:p+1, t:tx, x:xs, y:r.y, h:r.h}); }
+    }
+    return {estado: lineas.some(l=>/\d/.test(l.t)) ? 'ok' : 'sintexto', lineas};
+  }catch(e){ return {estado:'error', lineas:[]}; }
+}
+/* Montos con centavos (49.481,06 · 1,234.50 · 1150290.00) o enteros con $ adelante. */
+function lecMontos(t){
+  const o=[]; for(const m of t.matchAll(/(U\$S|USD|US\$|u\$s)?\s*(\$)?\s*(?<![\d.,\/-])(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2}|\d+)(?![\d\/]|[.,]\d|-\d|\s?%)/g)){
+    const r=m[3], cent=/[.,]\d{2}$/.test(r); if(m[1] || (!cent && !m[2])) continue;
+    const i=m.index+m[0].length-r.length; if(/-\s*\$?\s*$/.test(t.slice(0,i))) continue;
+    const ent=(cent?r.slice(0,-3):r).replace(/[.,]/g,''), n=Number(ent+(cent?'.'+r.slice(-2):'')); if(n>0 && n<1e10) o.push({n, i, fin:i+r.length}); }
+  return o;
+}
+const LEC_MES={ene:1,jan:1,feb:2,mar:3,abr:4,apr:4,may:5,jun:6,jul:7,ago:8,aug:8,sep:9,set:9,oct:10,nov:11,dic:12,dec:12};
+function lecFechas(t){
+  const o=[], pone=(d,m,y,i,fin)=>{ d=+d; m=+m; y=+y; if(y<100) y+=2000; if(y<2000||y>2099||m<1||m>12||d<1||d>new Date(y,m,0).getDate()) return; o.push({iso:`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`, i, fin}); };
+  for(const m of t.matchAll(/(?<![\d\/.-])(\d{1,2})\s?([\/.-])\s?(\d{1,2})\s?\2\s?(\d{4}|\d{2})(?![\d\/]|[.,-]\d)/g)) pone(m[1],m[3],m[4],m.index,m.index+m[0].length);
+  for(const m of t.matchAll(/(?<![\d\/.-])(\d{1,2})(?:\s+de\s+|[\s\/.-]{1,2})(ene|jan|feb|mar|abr|apr|may|jun|jul|ago|aug|sep|set|oct|nov|dic|dec)[a-z]*\.?(?:\s+del?\s+|[\s\/.-]{1,2})(\d{4}|\d{2})(?!\d)/gi)) pone(m[1],LEC_MES[m[2].toLowerCase()],m[3],m.index,m.index+m[0].length);
+  return o.sort((a,b)=>a.i-b.i);
+}
+const LEC_TOT=[[3,/total\s+a\s+(?:pagar|abonar)|(?:importe|monto|saldo)\s+a\s+(?:pagar|abonar)|saldo\s+actual|total\s+de\s+(?:la|tu|su)\s+factura/gi],[2,/importe\s+total|total\s+(?:factura|general|final|a\s+debitar)|monto\s+total/gi],[1,/\btotal\b|\bimporte\b/gi]];
+const LEC_NO=/anterior|m[ií]nimo|sub\s*$|sub\s*-?total|rubro|gravado|i\.?v\.?a\b|neto|imponible|parcial|descuento|d[oó]lares|cuotas|gastos|consumos/i;
+/* Busca a la derecha de la etiqueta y, si no hay nada, en los renglones de abajo en la misma columna. */
+function lecCerca(ls, k, i, fin, busca){
+  const l=ls[k], der=busca(l.t).find(q=>q.i>=fin); if(der && !/[a-záéíóú]{4,}.*[a-záéíóú]{4,}/i.test(l.t.slice(fin,der.i).replace(/pesos|fecha|pago|para|hasta/gi,''))) return der;
+  for(let j=k+1;j<ls.length && j<=k+4;j++){ const b=ls[j]; if(b.pag!==l.pag || l.y-b.y>Math.max(44,l.h*4)) break;
+    const q=busca(b.t).map(z=>({z, d: Math.max(0, (b.x[z.i]||0)-(l.x[fin-1]||0), (l.x[i]||0)-(b.x[z.fin-1]||0))})).filter(z=>z.d<=Math.max(30,l.h*3)).sort((u,w)=>u.d-w.d)[0]; if(q) return q.z; }
+  return null;
+}
+function lecturaDe(ls){
+  const M=new Map(), V=new Map();
+  const suma=(mapa,clave,o)=>{ const a=mapa.get(clave); if(!a || o.p>a.p) mapa.set(clave,o); };
+  ls.forEach((l,k)=>{
+    for(const [p,re] of LEC_TOT) for(const m of l.t.matchAll(re)){
+      const i=m.index, fin=i+m[0].length; if(LEC_NO.test(l.t.slice(Math.max(0,i-14),i)) || LEC_NO.test(l.t.slice(fin,fin+14))) continue;
+      const q=lecCerca(ls,k,i,fin,lecMontos); if(q) suma(M,q.n,{n:q.n,p,et:m[0].replace(/\s+/g,' ').trim(),pag:l.pag}); }
+    for(const m of l.t.matchAll(/(?:fecha\s+(?:de\s+)?)?(?:venc(?:imiento|e)?\b|vto)\.?/gi)){
+      const i=m.index, fin=i+m[0].length, an=l.t.slice(Math.max(0,i-16),i), de=l.t.slice(fin,fin+18); if(/cae|cai|anterior|pr[oó]xim|tarjeta|licencia/i.test(an.slice(-12)+' '+de)) continue;
+      const seg=/(2|segundo)\s*[.º°oa]*\s*$/i.test(an) || /^\s*2[.º°]/.test(de), q=lecCerca(ls,k,i,fin,lecFechas); if(q) suma(V,q.iso,{iso:q.iso,p:seg?1:3,seg,et:seg?'2.º vencimiento':'Vencimiento',pag:l.pag}); } });
+  const muchos = ![...M.values()].some(q=>q.p>=2) && M.size>4; if(muchos) M.clear(); // liquidación de todo el edificio: ningún total es «el» monto
+  else if(![...M.values()].some(q=>q.p>=2)){ // sin «total a pagar» claro: el del renglón de una fecha y los más altos, para elegir
+    const t=[]; ls.forEach(l=>{ const f=lecFechas(l.t).length; lecMontos(l.t).forEach(q=>t.push({...q,f,pag:l.pag})); });
+    t.sort((a,b)=>b.n-a.n).slice(0,3).forEach(q=>suma(M,q.n,{n:q.n,p:.2,et:'Sin etiqueta',pag:q.pag})); t.filter(q=>q.f).slice(0,2).forEach(q=>suma(M,q.n,{n:q.n,p:.5,et:'En el mismo renglón que una fecha',pag:q.pag})); }
+  if(!V.size) ls.forEach(l=>{ if(!/cae|cai|nacimiento|inicio/i.test(l.t)) lecFechas(l.t).forEach(q=>suma(V,q.iso,{iso:q.iso,p:.2,et:'Fecha sin etiqueta',pag:l.pag})); });
+  const montos=[...M.values()].sort((a,b)=>b.p-a.p||b.n-a.n).slice(0,4), vences=[...V.values()].sort((a,b)=>b.p-a.p||(b.p>=1?a.iso.localeCompare(b.iso):b.iso.localeCompare(a.iso))).slice(0,4);
+  const unico=(l,min)=>{ const s=l.filter(q=>q.p===l[0]?.p); return l[0]?.p>=min && s.length===1 ? l[0] : null; };
+  const mejorV = vences[0]?.p===3 ? vences[0] : null;
+  return {montos, vences, monto:unico(montos,2), vence:mejorV, muchos};
+}
+async function leerFactura(aid){
+  if(LECT.has(aid)) return LECT.get(aid);
+  const r=await adjGet(aid); if(!r) return {estado:'falta', montos:[], vences:[]};
+  const p=await pdfLineas(r.datos), o={estado:p.estado, montos:[], vences:[], ...(p.estado==='ok'?lecturaDe(p.lineas):{})};
+  if(LECT.size>30) LECT.clear(); LECT.set(aid,o); return o;
+}
+const pdfsDe = st => adjDe(st).filter(a=>esPDF(a.tipo,a.nombre));
+function lecturaBloque(s){
+  const l=pdfsDe(s), a=l[l.length-1]; if(!a || !lecturaPosible()) return '';
+  const r=LECT.get(a.id); let t='¿Es la factura? La app puede leer el monto y el vencimiento.', b='Leer el PDF';
+  if(r && (r.monto||r.vence)){ t=`En el PDF dice: ${[r.monto?`<strong>${esc(money2(r.monto.n))}</strong>`:'', r.vence?`vence el ${esc(fechaCorta(r.vence.iso))}`:''].filter(Boolean).join(' · ')}.`; b='Revisar y usar'; }
+  else if(r && r.estado==='clave') t='El PDF tiene clave: la app no lo puede leer.';
+  else if(r && (r.montos.length||r.vences.length)){ t='Encontré montos en el PDF, pero ninguno dice «total a pagar».'; b='Elegir'; }
+  else if(r) t='No encontré un monto ni un vencimiento en el PDF.';
+  const sin=r && !(r.montos.length||r.vences.length);
+  return `<div class="sug parc lec" id="pdf-lec"><span aria-live="polite"><b>Leer la factura</b><br>${t}</span>${sin?'':`<button type="button" class="link" id="ir-lec" data-aid="${esc(a.id)}">${b}</button>`}</div>`;
+}
+async function lecturaAlAdjuntar(form, id, aid){
+  if(!lecturaPosible()) return; await leerFactura(aid);
+  const e=sheetActual?.form===form && form.querySelector('#pdf-lec'); if(!e || !current.gastos[id]) return;
+  e.outerHTML=lecturaBloque(current.gastos[id]); lecturaEnlazar(form,id);
+}
+function lecturaEnlazar(form, id){ const b=form.querySelector('#ir-lec'); if(b) b.onclick=()=>sheetLectura(id, b.dataset.aid); }
+async function sheetLectura(id, aid){
+  const x=config.gastos.find(g=>g.id===id), st=current.gastos[id], l=pdfsDe(st), a=l.find(q=>q.id===aid); if(!x || !st || !a) return;
+  const r=await leerFactura(aid); if(current.gastos[id]!==st) return;
+  const volver=()=>{ sheetGasto(id); }, hay=r.montos.length||r.vences.length;
+  const porque={clave:'Este PDF tiene clave (como los resúmenes de las tarjetas) y la app no lo puede leer. Cargá el monto a mano.', falta:'El archivo no está en este dispositivo (se adjuntó en otro).', sintexto:'Este PDF es una imagen escaneada: no tiene texto para leer. Cargá el monto a mano.', error:'No se pudo leer este PDF. Cargá el monto a mano.', ok:'Leí el PDF, pero no encontré un monto ni un vencimiento. Cargalos a mano.'};
+  const op=(n,v,t,et,c)=>`<label class="lec-op"><input type="radio" name="${n}" value="${v}" ${c?'checked':''}><span><b>${t}</b><small>${esc(et)}</small></span></label>`;
+  const pag=q=>q.et+(q.pag>1?` · página ${q.pag}`:'');
+  const usar=async(form,fd)=>{
+    const im=String(fd.get('lecMonto')??''), iv=String(fd.get('lecVence')??''), m=im===''?null:r.montos[+im], v=iv===''?null:r.vences[+iv], e=form.querySelector('#lec-err');
+    if(!m && !v){ e.textContent='Elegí un monto o un vencimiento, o tocá «Volver».'; return false; }
+    const s=current.gastos[id], cur=current, cfg=config; if(!s || !config.gastos.includes(x)){ toast('Ese gasto ya no está'); return; }
+    const prev={real:s.real, auto:s.auto, usd:s.usd, fact:s.fact?{...s.fact}:undefined, vence:x.vence};
+    if(m && Number(s.real)!==m.n){ s.real=m.n; delete s.auto; delete s.usd; } else if(m) s.real=m.n;
+    if(v){ const f={...(s.fact||{}), vence1:v.iso}; if(f.vence2 && f.vence2<v.iso) delete f.vence2; s.fact=f; }
+    const dia=v && fd.get('lecDia')==='on' ? diaDeFact(v.iso) : 0; if(dia) x.vence=dia;
+    await saveAll(); render(); sheetGasto(id);
+    toast([m?`${x.nombre}: ${money2(m.n)}`:'', v?`vence el ${fechaCorta(v.iso)}`:''].filter(Boolean).join(' · '), async()=>{
+      const t=cur===current && cfg===config ? current.gastos[id] : null; if(!t){ toast('Ya no se puede deshacer'); return; }
+      ['real','auto','usd','fact'].forEach(k=>{ if(prev[k]!==undefined) t[k]=prev[k]; else delete t[k]; }); x.vence=prev.vence;
+      await saveAll(); render(); if(sheetActual?.form?.dataset.gasto===id) sheetGasto(id); toast('Quedó como estaba'); });
+    return false; };
+  openSheet({title:`Leer la factura de ${esc(x.nombre)}`, actions:[{label:'Volver',cls:'ghost',fn:volver}, hay?{label:'Usar estos datos',primary:true,fn:usar}:{label:'Entendido',primary:true,fn:volver}], body:`
+    ${l.length>1?`<div class="field" style="margin-bottom:12px"><label>Archivo</label><select class="inp" name="lecArch">${l.map(q=>`<option value="${esc(q.id)}" ${q.id===aid?'selected':''}>${esc(q.nombre)}</option>`).join('')}</select></div>`:''}
+    <p class="sheet-note" id="lec-nota">${hay?`Esto dice «${esc(a.nombre)}». Fijate que coincida antes de usarlo: se lee en tu dispositivo, no se manda a ningún lado.`:porque[r.estado]||porque.error}</p>
+    ${hay?`${r.montos.length?`<fieldset class="lec"><legend>Monto de este mes</legend>${r.montos.map((q,i)=>op('lecMonto',i,esc(money2(q.n)),pag(q),q===r.monto)).join('')}${op('lecMonto','','No cambiar el monto',st.real!==''&&st.real!=null?`Ahora: ${money2(st.real)}`:`Sin cargar (estimado ${money(x.estimado)})`,!r.monto)}</fieldset>`:''}
+    ${r.muchos?'<p class="sheet-note" id="lec-muchos">El PDF tiene muchos totales (parece la liquidación de todo el edificio), así que no te sugiero ninguno: buscá tu unidad y cargá el monto a mano.</p>':''}
+    ${r.vences.length?`<fieldset class="lec"><legend>Vencimiento</legend>${r.vences.map((q,i)=>op('lecVence',i,esc(fechaCorta(q.iso)+'/'+q.iso.slice(0,4)),pag(q),q===r.vence)).join('')}${op('lecVence','','No cambiar el vencimiento',x.vence?`Ahora: día ${x.vence}`:'Sin cargar',!r.vence)}</fieldset>
+    <label class="chk-line" id="lec-dia" hidden><input type="checkbox" name="lecDia" ${x.vence?'':'checked'}><span><b></b><span></span></span></label><p class="sheet-note" id="lec-otro" hidden></p>`:''}
+    <p class="err-msg" id="lec-err" role="alert"></p>`:''}`});
+  const f=sheetActual?.form; if(!f) return; f.dataset.lectura=aid;
+  const sel=f.querySelector('[name=lecArch]'); if(sel) sel.onchange=()=>sheetLectura(id, sel.value);
+  const upd=()=>{ const e=f.querySelector('#lec-err'); if(e) e.textContent=''; const c=f.querySelector('#lec-dia'); if(!c) return; const i=f.querySelector('[name=lecVence]:checked')?.value??'', v=i===''?null:r.vences[+i], d=v?diaDeFact(v.iso):0, o=f.querySelector('#lec-otro');
+    c.hidden=!(d>0 && d!==Number(x.vence)); if(!c.hidden){ c.querySelector('b').textContent=`Usar el día ${d} como vencimiento de ${x.nombre}`; c.querySelector('b + span').textContent=x.vence?`Ahora figura el día ${x.vence}. Cambia el aviso y el calendario.`:'Todavía no tiene día de vencimiento.'; }
+    o.hidden=!(v && !d); if(!o.hidden) o.textContent=`Ojo: esa fecha no es de ${current.mesLabel}. Fijate si la factura es de este mes.`; };
+  upd(); f.addEventListener('change',upd);
 }
 /* Tickets de los movimientos (v4.7, ítem 30): current.movimientos[i].adj = [{id, nombre, tipo, tam, fecha}] (opcional, como los comprobantes;
    limpiarAdj en normalize). El archivo va al almacén 'adj' con gasto:'m-<id>'. Al cerrar el mes la referencia queda en
