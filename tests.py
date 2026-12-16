@@ -3672,6 +3672,91 @@ def lectura(b):
         check(page.locator('.sheet #pdf-lec').count() == 0, f'{label}: los tickets de movimientos no cambian')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def aguinaldo(b):
+    """(v4.13, ítem 41) Medio aguinaldo por trabajo: esperado, cobrado, pendiente que pasa de mes. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    ings = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': '', 'sac': True}, {'id': 'i2', 'nombre': 'Clínica Dos', 'estimado': 600000, 'nota': '', 'sac': True},
+            {'id': 'i3', 'nombre': 'Consultorio', 'estimado': 300000, 'nota': ''}]
+    recs = [{'id': 'r1', 'emp': 'Uno', 'mes': '2026-10', 'neto': 1200000, 'nota': ''}, {'id': 'r2', 'emp': 'Uno', 'mes': '2026-06', 'neto': 9000000, 'nota': ''},
+            {'id': 'r3', 'emp': 'Uno', 'mes': '2026-12', 'neto': 5000000, 'nota': ''}, {'id': 'r4', 'emp': 'Clínica Dos', 'mes': '2026-09', 'neto': 500000, 'nota': ''}]
+    def seed(mes='Diciembre 2026', sac=None, extra=None):
+        ii = ings + (extra or [])
+        cur = {'mesLabel': mes, 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {i['id']: {'real': '', 'cobrado': False} for i in ii}, 'movimientos': []}
+        if sac is not None: cur['sac'] = sac
+        return {'config': {'ingresos': ii, 'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': recs},
+                'current': cur, 'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.12', 'vistoNovedades': ['4.12'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1797300000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-16T10:00:00'
+    print('\n== Medio aguinaldo (v4.13): cálculo y datos viejos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    l = page.evaluate('sacTrabajos()')
+    check([(o['id'], o['esp']) for o in l] == [('i1', 600000), ('i2', 300000)] and l[0]['base']['mes'] == '2026-10' and l[1]['base']['mes'] is None, f'mitad del mejor mes del semestre, sin junio ni el recibo de diciembre {l}')
+    lim = page.evaluate("""(()=>{ const f=s=>{ const c={sac:s}; limpiarSac(c); return c.sac??null; };
+        return [f('x'), f([]), f({}), f({real:5}), f({real:-1}), f({det:{a:{esp:'z',real:-3},b:{esp:10},c:{real:7,fecha:'mal',no:true},d:null}}), f({de:'Diciembre 2026'}), f({real:'',det:{a:{no:true}}})]; })()""")
+    check(lim == [None, None, None, {'real': 5}, None, {'det': {'b': {'esp': 10}, 'c': {'real': 7}}}, None, {'det': {'a': {'no': True}}}], f'limpieza {lim}')
+    for f, t in [('2026-12-16', 'faltan 2 días'), ('2026-12-17', 'falta 1 día'), ('2026-12-18', 'hasta <b>hoy</b>, 18 de diciembre'), ('2026-12-20', 'La fecha límite era el 18 de diciembre')]:
+        ctx.clock.set_fixed_time(f + 'T10:00:00'); p = page.evaluate('sacPlazo()').replace('\xa0', ' '); check(t in p, f'plazo {f}: «{p}»')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for mes, hay in [('Junio 2026', 1), ('Julio 2026', 0), ('Noviembre 2026', 0), ('Enero 2027', 0)]:
+        ctx, page, errs = new_page(b, 390, 844, seed=seed(mes), fecha=F); check(page.locator('#sac-card').count() == hay, f'{mes}: tarjeta {hay}'); ctx.close()
+    viejo = seed(sac={'real': 850000}, extra=[{'id': 'sx', 'nombre': 'Medio aguinaldo', 'estimado': 0, 'sacItem': True, 'sac': False}])
+    viejo['current']['ingresos']['sx'] = {'real': 850000, 'cobrado': True}
+    ctx, page, errs = new_page(b, 390, 844, seed=viejo, fecha=F)
+    c = txt(page, '#sac-card')
+    check('$ 850.000' in c and 'Hospital Uno' not in c and get(page, 'current')['sac'] == {'real': 850000} and page.evaluate('totals().ingresos') == 2750000, f'un total anotado antes de la v4.13 se respeta «{c}»')
+    page.click('#sac-card [data-act=sac-edit]'); page.fill('.sheet [name=real]', ''); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(200)
+    check('Hospital Uno' in txt(page, '#sac-card') and page.locator('[data-key="i-sx"]').count() == 0 and 'sac' not in get(page, 'current'), 'vaciarlo pasa a «por trabajo»')
+    page.click('.toast-undo'); page.wait_for_timeout(200)
+    check(get(page, 'current')['sac'] == {'real': 850000} and page.evaluate('totals().ingresos') == 2750000, 'Deshacer devuelve el total viejo')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'dark')]:
+        label = f'aguinaldo {w} {theme}'
+        print(f'\n== Medio aguinaldo (v4.13) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(), fecha=F)
+        num0 = txt(page, '.hero-num'); tot0 = page.evaluate('totals().ingresos'); sac = lambda: get(page, 'current').get('sac')
+        c = txt(page, '#sac-card')
+        check('$ 900.000' in c and 'Mitad del neto de octubre' in c and 'Mitad de este mes' in c and 'faltan 2 días' in c and 'terminarías con $ 2.400.000' in c, f'{label}: tarjeta «{c}»')
+        check(tot0 == 1900000 and '1.900.000' in num0, f'{label}: lo esperado no se suma al dinero disponible')
+        page.locator('#sac-card').scroll_into_view_if_needed(); page.screenshot(path=str(SHOTS / f'sac-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}'); no_hscroll(page, w, label)
+        check(page.evaluate("[...document.querySelectorAll('.sac-f')].every(e=>e.getBoundingClientRect().height>=44)"), f'{label}: filas cómodas')
+        page.focus('#sac-card [data-act=sac-uno][data-id=i1]'); page.keyboard.press('Enter'); page.wait_for_selector('.sheet [name=esp]')
+        check('$ 600.000' in txt(page, '.sheet .frec-hint') and page.input_value('.sheet [name=fecha]') == '2026-12-16', f'{label}: la hoja explica la estimación')
+        page.wait_for_timeout(400); page.screenshot(path=str(SHOTS / f'sac-hoja-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}'); no_hscroll(page, w, label + ' hoja')
+        page.fill('.sheet [name=real]', '-5'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(100)
+        check(page.locator('.sheet [name=real][aria-invalid=true]').count() == 1 and sac() is None, f'{label}: monto inválido no guarda')
+        page.fill('.sheet [name=real]', '580.000'); page.fill('.sheet [name=esp]', '610.000'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(250)
+        check(sac() == {'real': 580000, 'det': {'i1': {'esp': 610000, 'real': 580000, 'fecha': '2026-12-16', 'nombre': 'Hospital Uno'}}}, f'{label}: guardado {sac()}')
+        c = txt(page, '#sac-card')
+        check('Cobraste 1 de 2' in c and 'falta $ 300.000' in c and 'esperabas $ 610.000' in c and 'Cobrado el 16/12' in c, f'{label}: parcial «{c}»')
+        check(page.evaluate('totals().ingresos') == tot0 + 580000 and '2.480.000' in txt(page, '.hero-num') and 'Medio aguinaldo' in txt(page, '#ingresos-card'), f'{label}: lo cobrado sí suma')
+        page.screenshot(path=str(SHOTS / f'sac-parcial-{w}-{theme}.png'))
+        page.click('.toast-undo'); page.wait_for_timeout(250)
+        check(sac() is None and page.evaluate('totals().ingresos') == tot0 and not any(i.get('sacItem') for i in get(page, 'config')['ingresos']), f'{label}: Deshacer vuelve todo atrás')
+        page.click('#sac-card [data-act=sac-uno][data-id=i1]'); page.fill('.sheet [name=real]', '580.000'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(200)
+        page.reload(); page.wait_for_selector('#sac-card')
+        check(sac()['real'] == 580000 and get(page, 'meta')['schemaVersion'] == 5, f'{label}: queda después de recargar, mismo esquema')
+        k = page.evaluate("config.ingresos.find(i=>i.sacItem).id")
+        page.click(f'#ingresos-card .row-main[data-id="{k}"]'); page.wait_for_selector('.sheet .sac-l'); page.click('.sheet [data-act=sac-uno][data-id=i2]'); page.wait_for_selector('.sheet [name=esp]')
+        check('Clínica Dos' in txt(page, '.sheet') and page.locator('.sheet').count() == 1, f'{label}: desde Ingresos se llega a cada trabajo')
+        page.click('.sheet .actions .btn:has-text("No me corresponde")'); page.wait_for_timeout(250)
+        c = txt(page, '#sac-card'); check('No corresponde' in c and 'falta $' not in c and 'terminarías' not in c, f'{label}: «No me corresponde» «{c}»')
+        page.click('#sac-card [data-act=sac-uno][data-id=i2]'); page.click('.sheet .actions .btn:has-text("Sí me corresponde")'); page.wait_for_timeout(250)
+        page.evaluate("PRIV.on=true; render()"); check('600' not in txt(page, '#sac-card') and '300' not in txt(page, '#sac-card'), f'{label}: respeta «Ocultar montos»'); page.evaluate("PRIV.on=false; render()")
+        # cierre: lo pendiente pasa a enero
+        page.evaluate('sheetCerrar()'); page.wait_for_selector('#cierre-sac')
+        check('Clínica Dos: pasa a Enero 2027' in txt(page, '#cierre-sac'), f'{label}: el cierre avisa')
+        page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(300)
+        cur = get(page, 'current'); hs = get(page, 'history')[0]
+        check(cur['mesLabel'] == 'Enero 2027' and cur['sac'] == {'de': 'Diciembre 2026', 'det': {'i2': {'nombre': 'Clínica Dos', 'esp': 300000}}} and hs['detalle']['sac']['cobrado'] == 580000 and hs['ingresos'] == tot0 + 580000, f'{label}: enero arranca con lo pendiente {cur.get("sac")}')
+        c = txt(page, '#sac-card'); check('Pendiente de diciembre' in c and 'Hospital Uno' not in c and page.evaluate('totals().ingresos') == tot0 and 'Medio aguinaldo' not in txt(page, '#ingresos-card'), f'{label}: enero «{c}»')
+        page.click('#sac-card [data-act=sac-uno][data-id=i2]'); page.fill('.sheet [name=real]', '290.000'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(250)
+        check(page.evaluate('totals().ingresos') == tot0 + 290000, f'{label}: cobrado en enero suma en enero')
+        page.evaluate('sheetCerrar()'); page.wait_for_selector('.sheet [name=pasar]'); page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(300)
+        check('sac' not in get(page, 'current') and page.locator('#sac-card').count() == 0, f'{label}: febrero sin tarjeta')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3691,7 +3776,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
