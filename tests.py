@@ -8,6 +8,8 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.14) cobros sueltos (`cobros`): limpieza, alta con ingreso nuevo, lo ya anotado se conserva, pendiente que no suma, «Ya lo cobré»,
+    cambiar, quitar, Deshacer, recarga, historial, CSV, informe, cierre con pendientes que pasan al mes nuevo
   - (v4.12) leer facturas en PDF (`lectura`): lector propio (flate, object streams, ToUnicode, ASCII85), etiquetas, clave, escaneado,
     muchos totales, hoja para elegir, Deshacer, recarga
   - (v4.11) ficha del proveedor (`ficha`): limpieza, ficha arriba, Copiar, Pagar en línea, Llamar, Deshacer, respaldo
@@ -3757,6 +3759,96 @@ def aguinaldo(b):
         check('sac' not in get(page, 'current') and page.locator('#sac-card').count() == 0, f'{label}: febrero sin tarjeta')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def cobros(b):
+    """(v4.14, ítem 42) Cobros sueltos: guardias extra, honorarios. Lo pendiente no suma. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def seed(i2=None):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i2', 'nombre': 'Guardias Dos', 'estimado': 0, 'nota': '', 'eventual': True}]
+        return {'config': {'ingresos': ii, 'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}, 'i2': i2 or {'real': '', 'cobrado': False, 'fuera': True}}, 'movimientos': []},
+                'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.13', 'vistoNovedades': ['4.13'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Cobros sueltos (v4.14): limpieza y datos anteriores')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    lim = page.evaluate("""(()=>{ const f=s=>{ limpiarCobros(s); return s; }; return [f({real:5,cobrado:true}), f({real:5,cobros:'x'}), f({real:5,cobros:[null,{monto:-1},{monto:'z'}]}),
+        f({real:1,fuera:true,cobros:[{id:'a',monto:10.5,fecha:'mal',desc:3},{id:'b',monto:20,fecha:'2026-11-02',desc:'x',pend:true,fc:'2026-11-03'}]}), f({real:'',cobros:[{id:'c',monto:7,fecha:'2026-11-02',desc:'',fc:'2026-11-09'}]})]; })()""")
+    check(lim == [{'real': 5, 'cobrado': True}, {'real': 5}, {'real': 5}, {'real': 10.5, 'cobrado': False, 'cobros': [{'id': 'a', 'desc': '', 'monto': 10.5, 'fecha': ''}, {'id': 'b', 'desc': 'x', 'monto': 20, 'fecha': '2026-11-02', 'pend': True}]},
+                  {'real': 7, 'cobrado': True, 'cobros': [{'id': 'c', 'desc': '', 'monto': 7, 'fecha': '2026-11-02', 'fc': '2026-11-09'}]}], f'limpieza {lim}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed({'real': 80000, 'cobrado': True}), fecha=F)
+    check(page.evaluate('totals().ingresos') == 1080000 and 'Eventual' in txt(page, '[data-key=i-i2]'), 'un eventual con monto anotado antes sigue igual')
+    page.click('#app .row-main[data-id=i2]'); page.click('.sheet #ir-cob'); page.wait_for_selector('.sheet [name=monto]')
+    check('$ 80.000 que ya tenías' in txt(page, '#cob-hint'), 'avisa que lo ya anotado se conserva')
+    page.fill('.sheet [name=monto]', '20.000'); page.click('.sheet [type=submit]'); page.wait_for_timeout(250)
+    check(page.evaluate('totals().ingresos') == 1100000 and len(get(page, 'current')['ingresos']['i2']['cobros']) == 2, 'lo ya anotado queda como primer cobro y suma')
+    page.click('#toast-undo'); page.wait_for_timeout(250)
+    check(get(page, 'current')['ingresos']['i2'] == {'real': 80000, 'cobrado': True} and page.locator('.sheet').count() == 0, 'Deshacer deja todo como estaba')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light')]:
+        label = f'cobros {w} {theme}'
+        print(f'\n== Cobros sueltos (v4.14) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(), fecha=F)
+        i2 = lambda: get(page, 'current')['ingresos']['i2']; tot = lambda: page.evaluate('[totals().ingresos, totals().cobrado]')
+        page.click('#app [data-act=ing-sumar][data-id=i2]'); page.wait_for_selector('.sheet [name=monto]')
+        check('Guardias Dos' in txt(page, '#sheet-title') and page.locator('.sheet [name=fuente]').count() == 0, f'{label}: «Sumar» sin monto habitual abre el cobro')
+        page.click('.sheet [type=submit]'); check('Ingresá el monto' in txt(page, '.sheet') and 'cobros' not in i2(), f'{label}: sin monto no guarda')
+        page.fill('.sheet [name=monto]', '150.000'); page.fill('.sheet [name=desc]', 'Guardia del sábado'); page.fill('.sheet [name=fecha]', '2026-11-14'); page.click('.sheet [type=submit]'); page.wait_for_timeout(250)
+        check(tot() == [1150000, 150000] and i2()['cobrado'] is True and 'fuera' not in i2(), f'{label}: suma {tot()}')
+        page.click('.sheet button:has-text("Anotar otro")'); page.wait_for_selector('.sheet [name=monto]')
+        page.fill('.sheet [name=monto]', '90.000'); page.fill('.sheet [name=desc]', 'Guardia del domingo'); page.fill('.sheet [name=fecha]', '2026-11-15'); page.check('.sheet [name=estado][value=pend]'); page.wait_for_timeout(300)
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en el alta {malos[:3]}'); page.screenshot(path=str(SHOTS / f'v414-alta-{w}-{theme}.png'))
+        page.click('.sheet [type=submit]'); page.wait_for_timeout(400)
+        c = txt(page, '.sheet'); check('Falta cobrar' in c and '$ 90.000' in c and '$ 150.000' in c and 'Guardia del domingo' in c, f'{label}: lista')
+        check(tot() == [1150000, 150000] and i2()['cobrado'] is False, f'{label}: lo pendiente no suma {tot()}')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la lista {malos[:3]}'); page.screenshot(path=str(SHOTS / f'v414-lista-{w}-{theme}.png'))
+        page.keyboard.press('Escape'); page.wait_for_timeout(6300)
+        r = txt(page, '[data-key=i-i2]'); check('Falta cobrar $ 90.000' in r and '2 cobros' in r and '$ 150.000' in r, f'{label}: fila «{r}»')
+        check('$ 90.000' in txt(page, '#cob-nota'), f'{label}: nota al pie'); no_hscroll(page, w, label)
+        check(page.evaluate("(()=>{ const [a,b]=document.querySelectorAll('.card-pie.dos button'); return a.offsetTop===b.offsetTop; })()"), f'{label}: los dos botones en un renglón')
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en el Resumen {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v414-resumen-{w}-{theme}.png'), full_page=True)
+        page.evaluate('PRIV.on=true; render()'); check('90.000' not in txt(page, '#ingresos-card') and '150.000' not in txt(page, '#ingresos-card'), f'{label}: respeta «Ocultar montos»'); page.evaluate('PRIV.on=false; render()')
+        # tildar = cobré todo, con Deshacer; «Ya lo cobré» desde la lista
+        page.click('[data-key=i-i2] .check'); page.wait_for_timeout(250); check(tot() == [1240000, 240000] and i2()['cobrado'] is True, f'{label}: tildar cobra lo pendiente')
+        page.click('#toast-undo'); page.wait_for_timeout(250); check(tot() == [1150000, 150000] and i2()['cobros'][1].get('pend') is True, f'{label}: Deshacer')
+        page.click('#app .row-main[data-id=i2]'); page.click('.sheet [data-cob-ok]'); page.wait_for_timeout(300)
+        check('Cobrado el 20/11' in txt(page, '.sheet') and tot()[0] == 1240000 and page.locator('[data-cob-ok]').count() == 0, f'{label}: «Ya lo cobré» con la fecha')
+        # cambiar y quitar
+        page.click('.sheet .cob-f:has-text("domingo") [data-cob]'); page.wait_for_selector('.sheet [name=monto]'); page.fill('.sheet [name=monto]', '95.000'); page.check('.sheet [name=estado][value=pend]'); page.click('.sheet [type=submit]'); page.wait_for_timeout(250)
+        check(i2()['cobros'][1]['monto'] == 95000 and i2()['cobros'][1].get('pend') is True and 'fc' not in i2()['cobros'][1], f'{label}: cambiar')
+        page.click('.sheet .cob-f:has-text("sábado") [data-cob]'); page.click('.sheet button:has-text("Quitar")'); page.wait_for_timeout(250); check(len(i2()['cobros']) == 1 and tot()[0] == 1000000, f'{label}: quitar')
+        page.click('#toast-undo'); page.wait_for_timeout(250); check(len(i2()['cobros']) == 2 and 'sábado' in txt(page, '.sheet'), f'{label}: Deshacer el quitar, con la lista abierta')
+        # datos del ingreso: no pisa los cobros
+        page.click('.sheet #cob-edit'); page.wait_for_selector('.sheet [name=nombre]')
+        check(page.locator('.sheet [name=real]').count() == 0 and page.locator('.sheet [name=tipo]').count() == 0 and page.locator('.sheet button:has-text("Este mes no")').count() == 0, f'{label}: con cobros no se pisa el total a mano')
+        page.fill('.sheet [name=nombre]', 'Guardias extra Dos'); page.click('.sheet [type=submit]'); page.wait_for_timeout(250)
+        check(tot()[0] == 1150000 and len(i2()['cobros']) == 2 and get(page, 'config')['ingresos'][1]['eventual'] is True, f'{label}: cambiar el nombre conserva los cobros')
+        # desde el botón: ingreso nuevo, nombre de un fijo, Deshacer
+        page.click('#app [data-act=cobro]'); page.wait_for_selector('.sheet [name=fuente]'); check(not page.is_visible('.sheet [name=nuevo]'), f'{label}: «nombre» solo para otro lugar')
+        page.select_option('.sheet [name=fuente]', 'nuevo'); page.fill('.sheet [name=monto]', '30.000'); page.click('.sheet [type=submit]'); check('Escribí de dónde viene' in txt(page, '.sheet'), f'{label}: pide el nombre')
+        page.fill('.sheet [name=nuevo]', 'hospital uno'); page.click('.sheet [type=submit]'); check('ya es un ingreso fijo' in txt(page, '.sheet'), f'{label}: no mezcla con un fijo')
+        page.fill('.sheet [name=nuevo]', 'Charlas'); page.click('.sheet [type=submit]'); page.wait_for_timeout(250)
+        check([i['nombre'] for i in get(page, 'config')['ingresos']] == ['Hospital Uno', 'Guardias extra Dos', 'Charlas'] and tot()[0] == 1180000, f'{label}: ingreso nuevo')
+        page.click('#toast-undo'); page.wait_for_timeout(250); check(len(get(page, 'config')['ingresos']) == 2 and len(get(page, 'current')['ingresos']) == 2 and tot()[0] == 1150000 and page.locator('.sheet').count() == 0, f'{label}: Deshacer lo saca')
+        page.click('.fab' if page.is_visible('.fab') else '#app [data-act=cobro]'); page.wait_for_selector('.sheet')
+        if page.locator('.sheet button:has-text("Cobro suelto")').count(): page.wait_for_timeout(350); page.screenshot(path=str(SHOTS / f'v414-fab-{w}-{theme}.png')); page.click('.sheet button:has-text("Cobro suelto")')
+        page.wait_for_selector('.sheet [name=fuente]'); page.keyboard.press('Escape')
+        # recarga, CSV, informe
+        page.reload(); page.wait_for_selector('.hero'); check(tot()[0] == 1150000 and len(i2()['cobros']) == 2, f'{label}: recarga')
+        csv = page.evaluate("(()=>{ let r=''; const d=download; download=(n,t)=>{ r=t; }; MENU.csv(); download=d; return r; })()")
+        check('"Guardias extra Dos · Guardia del sábado";"";"2026-11-14";"";"150000";"Cobrado"' in csv and '"95000";"Pendiente"' in csv, f'{label}: CSV')
+        check('Guardia del domingo' in page.evaluate('informeHTML()') and 'Falta cobrar' in page.evaluate('informeHTML()'), f'{label}: informe')
+        # cierre
+        page.evaluate('sheetCerrar()'); page.wait_for_selector('#cierre-cob'); check('$ 95.000 de Guardias extra Dos: pasa a Diciembre 2026' in txt(page, '#cierre-cob'), f'{label}: el cierre avisa')
+        page.click('.sheet .actions [type=submit]'); page.wait_for_timeout(300); hs = get(page, 'history')[0]
+        check(hs['ingresos'] == 1150000 and [q['monto'] for q in hs['detalle']['cobros']['i2']['l']] == [150000], f'{label}: historial con lo cobrado')
+        check(tot()[0] == 1000000 and [(q['monto'], q.get('pend')) for q in i2()['cobros']] == [(95000, True)] and 'Falta cobrar $ 95.000' in txt(page, '[data-key=i-i2]'), f'{label}: diciembre arranca con lo pendiente, sin sumarlo')
+        page.click('.nav [data-tab=historial]'); page.click('.h-head'); page.wait_for_timeout(150); check('Guardia del sábado $ 150.000 (14/11)' in txt(page, '.h-detail'), f'{label}: detalle en el Historial'); no_hscroll(page, w, f'{label} historial')
+        page.click('.nav [data-tab=resumen]'); page.click('#app .row-main[data-id=i2]'); page.click('.sheet [data-cob]'); page.click('.sheet button:has-text("Quitar")'); page.wait_for_timeout(250)
+        check(i2() == {'real': '', 'cobrado': False, 'fuera': True} and page.locator('[data-key=ip-i2]').count() == 1, f'{label}: sin cobros vuelve a «Posibles»')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3776,7 +3868,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

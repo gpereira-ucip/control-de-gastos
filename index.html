@@ -518,6 +518,9 @@ details.mas>.fields{padding:2px 12px 14px}
 .tipo-ing label:has(input:checked){border-color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
 .tipo-ing input{accent-color:var(--primary);margin:3px 0 0}
 .tipo-ing b{display:block;font-size:14px}.tipo-ing small{display:block;font-size:12px;color:var(--muted)}
+.cob-f{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}.cob-l{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--border)}.cob-f .sac-f{flex:1;min-width:0}.cob-ok{flex:none;padding:9px 12px;font-size:13px;min-height:44px}
+.card-pie.dos{align-items:center;gap:6px 8px;flex-wrap:wrap}.card-pie.dos .mas-btn{margin-left:auto}.cob-btn{min-height:44px;padding:8px 12px;font-size:13.5px}
+.cob-nota{margin:10px 0 0;font-size:13px;color:var(--muted)}.amt.por{color:var(--muted)}
 .ip-btn{padding:7px 12px;font-size:13px;flex:none}.ip-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round}
 .paq-l{list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--border)}
 .paq-l li{display:flex;flex-direction:column;gap:2px;padding:10px 2px;border-bottom:1px solid var(--border);font-size:14px}
@@ -742,8 +745,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.13';
+const VERSION = '4.14';
 const CHANGELOG = [
+  {v:'4.14', fecha:'17 dic 2026', items:[
+    'Cobros sueltos: anotá cada guardia extra, honorario o consulta con su fecha, su detalle y su monto. Tocá «Cobro suelto» en Ingresos (o en el botón +) y la app los suma sola.',
+    'Si todavía no te lo pagaron, marcalo «Todavía no»: queda en la lista como «Falta cobrar» y no entra en tu «Dinero disponible» hasta que toques «Ya lo cobré».',
+    'Al cerrar el mes, lo que falta cobrar pasa solo al mes siguiente. Lo cobrado queda en el Historial.'
+  ]},
   {v:'4.13', fecha:'16 dic 2026', items:[
     'Medio aguinaldo por trabajo: en junio y diciembre, el Resumen muestra cuánto esperás de cada sueldo, cuánto ya cobraste y cuánto falta. Tocá un trabajo para anotar lo cobrado con su fecha.',
     'El monto esperado lo podés escribir vos. Si lo dejás vacío, se estima con la mitad de tu mejor mes del semestre: lo anotado en Ingresos o, si es mayor, el neto de tus recibos de sueldo.',
@@ -1749,6 +1757,7 @@ function normalize(){
   if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object') limpiarAdj(m); });
   limpiarAhorro(current); limpiarSac(current);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; });
+  Object.values(current.ingresos).forEach(limpiarCobros);
   if(!Array.isArray(hist)) hist=[];
 }
 async function load(){
@@ -1806,7 +1815,7 @@ async function saveAll(){
 /* ---------- Cálculos ---------- */
 function totals(){
   let ingresos=0, cobrado=0, fijos=0, pagado=0, nPag=0;
-  config.ingresos.forEach(x=>{ if(ingFuera(x)) return; const s=current.ingresos[x.id]; const v=eff(s.real,x.estimado); ingresos+=v; if(s.cobrado) cobrado+=v; });
+  config.ingresos.forEach(x=>{ if(ingFuera(x)) return; const s=current.ingresos[x.id]; const v=eff(s.real,x.estimado); ingresos+=v; if(s.cobrado || cobrosDe(s).length) cobrado+=v; });
   const porCat={};
   const delMes=gastosDelMes();
   delMes.forEach(x=>{ const s=current.gastos[x.id]; const v=eff(s.real,x.estimado); fijos+=v;
@@ -3083,6 +3092,104 @@ function gastoFueraRow(x){
     <div class="row-amt" data-act="edit-gasto" data-id="${x.id}" aria-hidden="true"><div class="amt">${money(x.estimado)}</div><div class="amt-sub">Este mes no</div></div>
   </div>`;
 }
+/* Cobros sueltos (v4.14, ítem 42): current.ingresos[id].cobros = [{id, desc, monto, fecha, pend?, fc?}] (opcional; sin cambio de esquema).
+   pend = todavía no lo cobró; fc = día en que lo cobró si antes estaba pendiente. Con cobros, real = suma de lo COBRADO y cobrado = no queda nada
+   pendiente (cobSync): lo pendiente no entra en totals(), igual que el aguinaldo. Al cerrar el mes, lo cobrado queda en
+   hist[].detalle.cobros = {ingresoId:{nombre, l}} y lo pendiente pasa al mes nuevo (cobParaCerrar). */
+const cobrosDe = st => Array.isArray(st?.cobros) ? st.cobros : [];
+const cobSuma = (st, pend) => Math.round(cobrosDe(st).filter(c=>!!c.pend===pend).reduce((a,c)=>a+c.monto,0)*100)/100;
+function cobSync(st){ if(!cobrosDe(st).length) return; st.real=cobSuma(st,false); st.cobrado=st.real>0 && !st.cobros.some(c=>c.pend); }
+function limpiarCobros(st){
+  if(!st || typeof st!=='object' || st.cobros===undefined) return;
+  const l=(Array.isArray(st.cobros)?st.cobros:[]).filter(c=>c && typeof c==='object' && sacNum(c.monto)>0).map(c=>({id:String(c.id||uid()), desc:typeof c.desc==='string'?c.desc.slice(0,60):'',
+    monto:Number(c.monto), fecha:isoOk(c.fecha)?c.fecha:'', ...(c.pend===true?{pend:true}:isoOk(c.fc)?{fc:c.fc}:{})}));
+  if(!l.length){ delete st.cobros; return; }
+  st.cobros=l; delete st.fuera; cobSync(st);
+}
+/* Después de agregar, cambiar o quitar: sin cobros, el ingreso vuelve a como estaba al empezar el mes. */
+function cobFin(id){
+  const st=current.ingresos[id], x=config.ingresos.find(i=>i.id===id); if(!st) return;
+  if(cobrosDe(st).length){ delete st.fuera; cobSync(st); return; }
+  delete st.cobros; st.real=''; st.cobrado=false; if(x?.eventual===true) st.fuera=true;
+}
+const cobPendTotal = () => config.ingresos.reduce((a,x)=>a+cobSuma(current.ingresos[x.id],true),0);
+/* Guarda con Deshacer. nuevo = el ingreso se creó con este cobro (Deshacer también lo saca). */
+async function cobGuardar(id, msg, fn, nuevo){
+  const cur=current, cfg=config, antes=nuevo?null:JSON.stringify(cur.ingresos[id]);
+  fn(); cobFin(id); await saveAll(); render();
+  toast(msg, async()=>{ if(current!==cur || config!==cfg || (!nuevo && !cfg.ingresos.some(i=>i.id===id))){ toast('Ya no se puede deshacer'); return; }
+    if(nuevo){ cfg.ingresos=cfg.ingresos.filter(i=>i.id!==id); delete cur.ingresos[id]; } else cur.ingresos[id]=JSON.parse(antes);
+    const ab=sheetActual?.form?.dataset.cob===id; await saveAll(); render(); if(ab){ if(cobrosDe(cur.ingresos[id]).length) sheetCobros(id); else closeSheet(); } });
+}
+/* Lo que ya estaba escrito en «Este mes» pasa a ser el primer cobro, para no perderlo. */
+const cobPrevio = st => !cobrosDe(st).length && !st?.fuera && Number(st?.real)>0 ? {id:uid(), desc:'Ya anotado', monto:Number(st.real), fecha:'', ...(st.cobrado?{}:{pend:true})} : null;
+const cobEstado = c => c.pend ? 'Falta cobrar' : 'Cobrado'+(c.fc && c.fc!==c.fecha?' el '+fechaCorta(c.fc):'');
+function cobCobrar(id, cid){
+  const st=current.ingresos[id], x=config.ingresos.find(i=>i.id===id), l=cobrosDe(st).filter(c=>c.pend && (!cid || c.id===cid)); if(!x || !l.length) return Promise.resolve();
+  return cobGuardar(id, `${x.nombre}: cobraste ${money(l.reduce((a,c)=>a+c.monto,0))}`, ()=>l.forEach(c=>{ delete c.pend; c.fc=todayISO(); }));
+}
+function sheetCobros(id){
+  const x=config.ingresos.find(i=>i.id===id), st=current.ingresos[id], l=[...cobrosDe(st)].sort((a,b)=>a.fecha.localeCompare(b.fecha)); if(!x || !st) return;
+  const pend=cobSuma(st,true);
+  openSheet({title:`Cobros de ${esc(x.nombre)}`, body:`<div class="parc-res"><div><span>Cobrado</span><b>${money(cobSuma(st,false))}</b></div><div><span>Falta cobrar</span><b>${money(pend)}</b></div><div><span>Cobros</span><b>${l.length}</b></div></div>
+    <p class="sheet-note" style="margin-top:10px">Tocá uno para cambiarlo.${pend?' Lo que falta cobrar no está en tu «Dinero disponible».':''}</p>
+    <ul class="cob-l" aria-label="Cobros de ${esc(current.mesLabel)}">${l.map(c=>`<li class="cob-f"><button type="button" class="sac-f" data-cob="${esc(c.id)}" aria-label="${esc(c.desc||'Cobro')}${c.fecha?' del '+fechaCorta(c.fecha):''}, ${money(c.monto)}, ${cobEstado(c).toLowerCase()}. Cambiar">
+      <span class="sac-n"><b>${esc(c.desc||'Cobro')}</b><span class="row-meta"><span class="tag ${c.pend?'warn':'ok'}">${cobEstado(c)}</span>${c.fecha?`<span>${fechaCorta(c.fecha)}</span>`:''}</span></span><span class="sac-v"><b>${money(c.monto)}</b></span></button>
+      ${c.pend?`<button type="button" class="btn ghost cob-ok" data-cob-ok="${esc(c.id)}" aria-label="Ya cobré ${esc(c.desc||'este cobro')}, ${money(c.monto)}">Ya lo cobré</button>`:''}</li>`).join('')}</ul>
+    <button type="button" class="link" id="cob-edit">Cambiar el nombre o los datos de «${esc(x.nombre)}»</button>`,
+    actions:[{label:'Listo',cls:'ghost',fn:()=>{}},{label:'Anotar otro',primary:true,fn:()=>{ sheetCobro(id); return false; }}]});
+  const f=sheetActual?.form; if(!f) return; f.dataset.cob=id;
+  f.querySelector('#cob-edit').onclick=()=>sheetIngreso(id);
+  f.querySelectorAll('[data-cob]').forEach(b=>b.onclick=()=>sheetCobro(id, b.dataset.cob));
+  f.querySelectorAll('[data-cob-ok]').forEach(b=>b.onclick=async()=>{ await cobCobrar(id, b.dataset.cobOk); sheetCobros(id); });
+}
+/* Alta (id opcional: de qué ingreso) y cambio (cid) de un cobro. */
+function sheetCobro(id, cid){
+  const evs=config.ingresos.filter(x=>x.eventual===true && !x.sacItem), c=cid?cobrosDe(current.ingresos[id]).find(q=>q.id===cid):null; if(cid && !c) return;
+  const x=id?config.ingresos.find(i=>i.id===id):null, volver=()=>{ if(id && cobrosDe(current.ingresos[id]).length) sheetCobros(id); else closeSheet(); };
+  const actions=[ c ? {label:'Quitar',cls:'danger',fn:async()=>{ await cobGuardar(id, 'Cobro quitado', ()=>{ const st=current.ingresos[id]; st.cobros=cobrosDe(st).filter(q=>q.id!==cid); }); volver(); return false; }} : {label:'Cancelar',cls:'ghost',fn:()=>{ volver(); return false; }},
+    {label:c?'Guardar':'Anotar',primary:true,fn:async(form,fd)=>{
+      const errores={}, avisos={}, monto=montoCampo(fd,'monto',errores,true), fecha=String(fd.get('fecha')||''), desc=String(fd.get('desc')||'').trim(), pend=fd.get('estado')==='pend';
+      let dest=id||String(fd.get('fuente')||''), nombre=String(fd.get('nuevo')||'').trim(), nuevo=false;
+      if(!isoOk(fecha) && !(c && !c.fecha && !fecha)) errores.fecha='Elegí la fecha';
+      if(dest==='nuevo'){
+        const ya=config.ingresos.find(i=>!i.sacItem && normTxt(i.nombre)===normTxt(nombre));
+        if(!nombre) errores.nuevo='Escribí de dónde viene';
+        else if(ya && ya.eventual===true) dest=ya.id;
+        else if(ya) errores.nuevo=`«${ya.nombre}» ya es un ingreso fijo. Usá otro nombre, por ejemplo «${ya.nombre} extra»`;
+        else nuevo=true;
+      }
+      const est=Number(config.ingresos.find(i=>i.id===dest)?.estimado)||0;
+      if(!errores.monto && est>0 && monto>est*10) avisos.monto=`Es más de 10 veces lo habitual (${money(est)}). ¿Está bien?`;
+      if(!errores.fecha && !pend && fecha>todayISO()) avisos.fecha='Es una fecha que todavía no llegó. ¿Ya lo cobraste?';
+      if(!validarForm(form, errores, avisos)) return false;
+      if(nuevo){ dest=uid(); config.ingresos.push({id:dest, nombre, estimado:0, nota:'', eventual:true}); current.ingresos[dest]={real:'',cobrado:false}; }
+      const d={id:c?c.id:uid(), desc, monto, fecha, ...(pend?{pend:true}: c?.pend?{fc:todayISO()} : c?.fc?{fc:c.fc}:{})}, nom=config.ingresos.find(i=>i.id===dest).nombre;
+      await cobGuardar(dest, c?'Cambios guardados':`${nom}: ${money(monto)}${pend?' por cobrar':''}`, ()=>{ const st=current.ingresos[dest] ||= {real:'',cobrado:false}, pr=cobPrevio(st);
+        st.cobros = c ? cobrosDe(st).map(q=>q.id===cid?d:q) : [...(pr?[pr]:[]), ...cobrosDe(st), d]; }, nuevo);
+      sheetCobros(dest); return false; }}];
+  openSheet({title:c?'Cambiar cobro':x?`Cobro de ${esc(x.nombre)}`:'Anotar un cobro suelto', actions, body:`${c?'':'<p class="sheet-note">Una guardia extra, un honorario, una consulta: cada uno con su fecha.</p>'}<div class="fields">
+    ${id?'':`<div class="field full"><label>¿De dónde viene?</label><select class="inp" name="fuente">${evs.map(e=>`<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join('')}<option value="nuevo">Otro lugar…</option></select></div>
+    <div class="field full" id="f-cob-nuevo"><label>Nombre del lugar o trabajo</label><input class="inp" name="nuevo" maxlength="60" placeholder="Ej: Guardias extra" autocomplete="off"></div>`}
+    <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" value="${c?numStr(c.monto):''}" placeholder="$ 0" autocomplete="off"></div>
+    <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${esc(c?c.fecha:todayISO())}"></div>
+    <div class="field full"><label>Detalle</label><input class="inp" name="desc" value="${esc(c?.desc||'')}" maxlength="60" placeholder="Opcional. Ej: Guardia del sábado" autocomplete="off"></div>
+    <fieldset class="tipo-ing full"><legend>¿Ya lo cobraste?</legend>
+      <label><input type="radio" name="estado" value="ok" ${c?.pend?'':'checked'}><span><b>Sí</b><small>Suma este mes</small></span></label>
+      <label><input type="radio" name="estado" value="pend" ${c?.pend?'checked':''}><span><b>Todavía no</b><small>Queda por cobrar</small></span></label></fieldset>
+    <p class="frec-hint" id="cob-hint" aria-live="polite"></p></div>`});
+  const f=sheetActual?.form; if(!f) return;
+  const upd=()=>{ const s=f.querySelector('[name=fuente]'), n=f.querySelector('#f-cob-nuevo'); if(n) n.hidden=s.value!=='nuevo';
+    const st=c?null:current.ingresos[id||s.value], pr=cobPrevio(st);
+    f.querySelector('#cob-hint').textContent = pr ? `Los ${money(pr.monto)} que ya tenías anotados este mes quedan como primer cobro (${pr.pend?'por cobrar':'cobrado'}).` : ''; };
+  upd(); f.addEventListener('change',upd);
+}
+/* Cierre del mes: lo cobrado va al historial y lo pendiente, al mes nuevo. */
+function cobParaCerrar(){
+  const h={}, pend=[]; config.ingresos.forEach(x=>{ const l=cobrosDe(current.ingresos[x.id]), ok=l.filter(c=>!c.pend), p=l.filter(c=>c.pend);
+    if(ok.length) h[x.id]={nombre:x.nombre, l:ok.map(c=>({...c}))}; if(p.length) pend.push({id:x.id, nombre:x.nombre, l:p.map(c=>({...c}))}); });
+  return {hist:h, pend, total:pend.reduce((a,o)=>a+o.l.reduce((b,c)=>b+c.monto,0),0)};
+}
 /* Ingresos eventuales (v4.0): config.ingresos[].eventual = true. En el mes, current.ingresos[id].fuera = true quiere decir
    «este mes no apareció»: no suma y se ofrece en «Posibles este mes». newMonth los crea afuera. Sin cambio de esquema. */
 const ingFuera = x => x.eventual===true && current.ingresos[x.id]?.fuera===true;
@@ -3097,7 +3204,16 @@ function ingresoPosibleRow(x){
   </div>`;
 }
 function ingresoRow(x){
-  const s=current.ingresos[x.id], v=eff(s.real,x.estimado);
+  const s=current.ingresos[x.id], v=eff(s.real,x.estimado), cl=cobrosDe(s);
+  if(cl.length){ const p=cobSuma(s,true), n=`${cl.length} ${cl.length===1?'cobro':'cobros'}`, est=p?`Falta cobrar ${money(p)}`:'Cobrado';
+    return `<div class="row ${s.cobrado?'is-done':''}" data-key="i-${x.id}">
+    <button class="check" data-act="toggle-ingreso" data-id="${x.id}" aria-pressed="${!!s.cobrado}" aria-label="${esc(x.nombre)}: ${p?'marcar todo como cobrado':'todo cobrado, ver los cobros'}">${svg('check')}</button>
+    <div class="row-main" data-act="edit-ingreso" data-id="${x.id}" role="button" tabindex="0" aria-label="Ver los cobros de ${esc(x.nombre)}, ${n}, cobrado ${money(v)}${p?', falta cobrar '+money(p):''}">
+      <div class="row-title">${esc(x.nombre)}</div>
+      <div class="row-meta"><span class="tag ${p?'warn':'ok'}">${est}</span><span class="tag">${n}</span>${x.nota?`<span>${esc(x.nota)}</span>`:''}</div>
+    </div>
+    <div class="row-amt" data-act="edit-ingreso" data-id="${x.id}" aria-hidden="true"><div class="amt ${v>0?'pos':'por'}">${money(v)}</div><div class="amt-sub">Cobrado</div></div>
+  </div>`; }
   return `<div class="row ${s.cobrado?'is-done':''}" data-key="i-${x.id}">
     <button class="check" data-act="toggle-ingreso" data-id="${x.id}" aria-pressed="${!!s.cobrado}" aria-label="${esc(x.nombre)}: cobrado">${svg('check')}</button>
     <div class="row-main" data-act="edit-ingreso" data-id="${x.id}" role="button" tabindex="0" aria-label="Editar ${esc(x.nombre)}, ${money(v)}${s.cobrado?', cobrado':''}">
@@ -3426,7 +3542,8 @@ function viewResumen(t){
     ${config.ingresos.filter(x=>!ingFuera(x) && !ingOculto(x)).map(ingresoRow).join('')}
     ${(l=>l.length?`<div class="fuera-h" data-key="ing-pos-h"><span>Posibles este mes</span><span>${l.length}</span></div>${l.map(ingresoPosibleRow).join('')}`:'')(config.ingresos.filter(ingFuera))}
     <button class="arch-link" data-act="recibos" data-key="rec-link">${svg('recibo')}<span>Recibos de sueldo${(config.recibos||[]).length?` <b>${config.recibos.length}</b>`:''}</span></button>
-    <div class="card-pie"><button class="mas-btn" data-act="add-ingreso"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar ingreso</button></div>
+    ${(p=>p?`<p class="cob-nota" id="cob-nota">Falta cobrar <b>${money(p)}</b> en cobros sueltos. No está en tu «Dinero disponible» hasta que lo cobres.</p>`:'')(cobPendTotal())}
+    <div class="card-pie dos"><button class="btn ghost cob-btn" data-act="cobro">Cobro suelto</button><button class="mas-btn" data-act="add-ingreso"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar ingreso</button></div>
   </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div></div>${ajusteDicCard()}
       ${lista.length? lista.map(gastoRow).join('') : `<div class="empty"><b>Sin gastos fijos</b>Agregalos desde «Gastos fijos».</div>`}
       ${lista.length && t.nPag===t.nFijos? `<div class="empty"><b>¡Todo pagado!</b>No quedan gastos fijos pendientes este mes.</div>` : ''}
@@ -3719,6 +3836,7 @@ function viewHist(){
           ${det? det.map(([k,v])=>`<div class="lg"><i style="background:${cat(k).color}"></i><span>${cat(k).label}</span><b>${money(v)}</b></div>`).join('') : '<div class="amt-sub">Mes guardado con la versión anterior: sin detalle por categoría.</div>'}
           ${h.ahorroReal!=null?`<div class="amt-sub">Proyectado ${money(h.ahorroProyectado)} · real ${money(h.ahorroReal)}${h.notaAhorro?' · '+esc(h.notaAhorro):''}</div>`:''}
           ${Array.isArray(h.monedas)&&h.monedas.length?`<div class="amt-sub">Moneda: ${h.monedas.map(c=>`${esc(monSig(c))} ${fmtCant(c.cantidad)} a ${money(c.cotizacion)}`).join(' · ')}</div>`:''}
+          ${(c=>c && typeof c==='object'?Object.values(c).filter(o=>Array.isArray(o?.l)&&o.l.length).map(o=>`<div class="amt-sub">Cobros de ${esc(o.nombre)}: ${o.l.map(q=>`${q.desc?esc(q.desc)+' ':''}${money(q.monto)}${q.fecha?` (${fechaCorta(q.fecha)})`:''}`).join(' · ')}</div>`).join(''):'')(h.detalle?.cobros)}
           ${h.pasa?`<div class="amt-sub">Pasó al mes siguiente: ${money(h.pasa)}</div>`:''}
           <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn danger" data-act="hist-del" data-i="${i}" style="padding:7px 12px;font-size:13px">Eliminar mes</button></div>
         </div>`:''}
@@ -4313,9 +4431,9 @@ function frecBloque(form){
 }
 function sheetIngreso(id){
   const x = id ? config.ingresos.find(g=>g.id===id) : {nombre:'',estimado:'',nota:''};
-  const s = id ? current.ingresos[id] : {real:''};
+  const s = id ? current.ingresos[id] : {real:''}, conCob=cobrosDe(s).length>0;
   const actions=[];
-  if(id && x.eventual===true) actions.push(s.fuera ? {label:'Sumar este mes',cls:'ghost',fn:async()=>{ delete current.ingresos[id].fuera; await saveAll(); render(); toast(`${x.nombre}: sumado a este mes`); }}
+  if(id && x.eventual===true && !conCob) actions.push(s.fuera ? {label:'Sumar este mes',cls:'ghost',fn:async()=>{ delete current.ingresos[id].fuera; await saveAll(); render(); toast(`${x.nombre}: sumado a este mes`); }}
     : {label:'Este mes no',cls:'ghost',fn:async()=>{ const st=current.ingresos[id], cur=current; st.fuera=true; st.cobrado=false; await saveAll(); render();
       toast(`${x.nombre}: queda en «Posibles»`, async()=>{ if(current!==cur){ toast('Ya no se puede deshacer'); return; } delete st.fuera; await saveAll(); render(); }); }});
   if(id) actions.push({label:'Eliminar',cls:'danger',fn:async()=>{
@@ -4329,32 +4447,34 @@ function sheetIngreso(id){
   actions.push({label:id?'Guardar':'Agregar',primary:true,fn:async(form,fd)=>{
     const nombre=fd.get('nombre').trim(), errores={}, avisos={};
     if(!nombre) errores.nombre='Escribí de dónde viene el ingreso';
-    const est=montoCampo(fd,'estimado',errores), real=montoCampo(fd,'real',errores);
-    if(est!=='' && real!=='' && est>0 && real>est*10) avisos.real=`Es más de 10 veces el estimado (${money(est)}). ¿Está bien?`;
+    const est=montoCampo(fd,'estimado',errores), real=conCob?s.real:montoCampo(fd,'real',errores);
+    if(!conCob && est!=='' && real!=='' && est>0 && real>est*10) avisos.real=`Es más de 10 veces el estimado (${money(est)}). ¿Está bien?`;
     if(!validarForm(form, errores, avisos)) return false;
-    const data={nombre, estimado:Number(est||0), nota:fd.get('nota').trim(), eventual:fd.get('tipo')==='eventual'};
+    const data={nombre, estimado:Number(est||0), nota:fd.get('nota').trim(), eventual:conCob?x.eventual===true:fd.get('tipo')==='eventual'};
     if(id){ Object.assign(x,data); current.ingresos[id].real=real; if(!data.eventual) delete current.ingresos[id].fuera; }
     else { const nid=uid(); config.ingresos.push({id:nid,...data}); current.ingresos[nid]={real,cobrado:false}; }
     await saveAll(); render(); toast(id?'Cambios guardados':'Ingreso agregado');
   }});
   openSheet({title:id?'Editar ingreso':'Nuevo ingreso', actions, body:`<div class="fields">
     <div class="field full"><label>Fuente</label><input class="inp" name="nombre" value="${esc(x.nombre)}" placeholder="Ej: Guardias extra" maxlength="60" autocomplete="off"></div>
-    <fieldset class="tipo-ing full"><legend>¿Se repite?</legend>
+    ${conCob?'':`<fieldset class="tipo-ing full"><legend>¿Se repite?</legend>
       <label><input type="radio" name="tipo" value="fijo" ${x.eventual===true?'':'checked'}><span><b>Fijo</b><small>Todos los meses</small></span></label>
       <label><input type="radio" name="tipo" value="eventual" ${x.eventual===true?'checked':''}><span><b>Eventual</b><small>Solo cuando aparece</small></span></label>
-    </fieldset>
+    </fieldset>`}
     <p class="frec-hint" id="tipo-hint" aria-live="polite"></p>
-    <div class="field"><label id="lbl-ing-est">Estimado mensual</label><input class="inp money" name="estimado" inputmode="decimal" value="${numStr(x.estimado)}" placeholder="$ 0"></div>
-    <div class="field"><label>Este mes</label><input class="inp money" name="real" inputmode="decimal" value="${numStr(s.real)}" placeholder="${numStr(x.estimado)||'$ 0'}"></div>
+    <div class="field"><label id="lbl-ing-est">${conCob?'Monto habitual':'Estimado mensual'}</label><input class="inp money" name="estimado" inputmode="decimal" value="${numStr(x.estimado)}" placeholder="$ 0"></div>
+    ${conCob?'':`<div class="field"><label>Este mes</label><input class="inp money" name="real" inputmode="decimal" value="${numStr(s.real)}" placeholder="${numStr(x.estimado)||'$ 0'}"></div>`}
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota)}" placeholder="Opcional"></div>
+    ${id && x.eventual===true ? `<div class="sug parc full" id="cob-bloque"><span><b>Cobros sueltos</b><br>${conCob?`Este mes: ${money(cobSuma(s,false))} cobrado${cobSuma(s,true)?` · falta ${money(cobSuma(s,true))}`:''}`:'¿Fueron varios? Anotá cada uno con su fecha.'}</span><button type="button" class="link" id="ir-cob">${conCob?'Ver cobros':'Anotar un cobro'}</button></div>` : ''}
   </div>`});
-  const fi=sheetActual?.form; if(fi){ const upd=()=>{ const ev=fi.querySelector('[name=tipo]:checked')?.value==='eventual';
+  { const b=sheetActual?.form?.querySelector('#ir-cob'); if(b) b.onclick=()=>conCob?sheetCobros(id):sheetCobro(id); }
+  const fi=conCob?null:sheetActual?.form; if(fi){ const upd=()=>{ const ev=fi.querySelector('[name=tipo]:checked')?.value==='eventual';
     fi.querySelector('#lbl-ing-est').textContent = ev ? 'Monto habitual' : 'Estimado mensual';
     fi.querySelector('#tipo-hint').textContent = ev ? 'Este mes suma. Desde el mes que viene queda en «Posibles este mes» y lo sumás con un toque solo si aparece.' : ''; };
     upd(); fi.addEventListener('change',upd); }
 }
 function sheetCerrar(){
-  const t=totals(); const pend=t.nFijos-t.nPag, sac=sacParaCerrar();
+  const t=totals(); const pend=t.nFijos-t.nPag, sac=sacParaCerrar(), cob=cobParaCerrar();
   const [m,y]=parseMes(current.mesLabel); let idx=m<0?new Date().getMonth():m, anio=y;
   idx++; if(idx>11){idx=0;anio++;} const next=MESES[idx]+' '+anio;
   openSheet({title:`Cerrar ${esc(current.mesLabel)}`, body:`
@@ -4366,6 +4486,7 @@ function sheetCerrar(){
     </div>
     ${pend?`<div class="alert">Quedan ${pend} gasto${pend>1?'s':''} fijo${pend>1?'s':''} sin marcar como pagado${pend>1?'s':''}.</div>`:''}
     ${sac?.pend.length?`<div class="alert" id="cierre-sac">Falta cobrar el medio aguinaldo de ${yLista(sac.pend.map(o=>esc(o.nombre)))}: pasa a ${esc(next)} como pendiente.</div>`:''}
+    ${cob.pend.length?`<div class="alert" id="cierre-cob">Falta cobrar ${money(cob.total)} de ${yLista(cob.pend.map(o=>esc(o.nombre)))}: pasa a ${esc(next)} como pendiente.</div>`:''}
     <div class="fields" style="margin-top:14px"><div class="field full"><label>Ahorro real del mes</label><input class="inp money" name="real" inputmode="decimal" value="${t.real!=null?numStr(t.real):''}" placeholder="${numStr(t.ahorro)||'$ 0'} (proyectado)" autocomplete="off"></div>
     <label class="chk-line"><input type="checkbox" name="pasar" checked><span><b id="cierre-pasa">Pasar el saldo a ${esc(next)}</b><span id="cierre-pasa-d"></span></span></label></div>
     <p style="color:var(--muted);font-size:13.5px;margin:14px 0 0">Se guarda en el historial y se abre <b style="color:var(--text)">${next}</b> con los mismos ítems fijos, sin montos reales ni movimientos.</p>`,
@@ -4377,9 +4498,9 @@ function sheetCerrar(){
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(), facturas:factDelMes(), ...(sac?{sac:sac.hist}:{}),
+          adjuntos:adjDelMes(), facturas:factDelMes(), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
-      const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
+      const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; cob.pend.forEach(o=>{ current.ingresos[o.id]={real:'',cobrado:false,cobros:o.l}; cobFin(o.id); }); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
   const f=sheetActual?.form; if(f){ cierrePasaTxt(f); f.addEventListener('input',()=>cierrePasaTxt(f)); }
 }
@@ -4615,7 +4736,7 @@ const MENU = {
   csv(){
     const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
     const rows=[['Tipo','Ítem','Categoría','Fecha','Estimado','Real','Estado']];
-    config.ingresos.forEach(x=>{const s=current.ingresos[x.id]; rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
+    config.ingresos.forEach(x=>{const s=current.ingresos[x.id], l=cobrosDe(s); if(l.length){ l.forEach(c=>rows.push(['Ingreso',x.nombre+(c.desc?' · '+c.desc:''),'',c.fecha,'',c.monto,c.pend?'Pendiente':'Cobrado'])); return; } rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
     gastosDelMes().forEach(x=>{const s=current.gastos[x.id]; rows.push(['Gasto fijo',x.nombre,cat(x.categoria).label,x.vence?`día ${x.vence}`:'',x.estimado,s.real,s.pagado?'Pagado':'Pendiente']);});
     current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc,cat(m.categoria).label,m.fecha,'',m.monto,'']));
     download(`${current.mesLabel.replace(/\s+/g,'-')}.csv`, '﻿'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
@@ -4916,7 +5037,7 @@ function sheetSimular(){
 function informeHTML(){
   const t=totals(), M=moneyReal, row=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
   const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):(sumaParciales(st)>0?`Parcial: ${M(sumaParciales(st))}`:'Pendiente')]); }).join('');
-  const ings=config.ingresos.filter(x=>!ingOculto(x)).map(x=>{ const st=current.ingresos[x.id]; return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
+  const ings=config.ingresos.filter(x=>!ingOculto(x)).map(x=>{ const st=current.ingresos[x.id], l=cobrosDe(st); if(l.length) return l.map(c=>row([`${esc(x.nombre)}${c.desc?' · '+esc(c.desc):''}${c.fecha?' ('+fechaCorta(c.fecha)+')':''}`, '—', M(c.monto), c.pend?'Falta cobrar':'Cobrado'])).join(''); return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
   const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc), cat(m.categoria).label, M(m.monto)])).join('');
   const cats=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{ const tope=config.presupuestos?.[k]; return row([cat(k).label, M(v), t.gastos?Math.round(v/t.gastos*100)+' %':'—', tope?`${M(tope)} (${Math.round(v/tope*100)} %)`:'—']); }).join('');
   return `<h1>Informe de ${esc(current.mesLabel)}</h1><p class="inf-sub">Control Mensual · generado el ${new Date().toLocaleDateString('es-AR')}</p>
@@ -4978,13 +5099,15 @@ document.addEventListener('click', async e=>{
     case 'bv-guia': await cerrarBienvenida(); sheetAcerca(); break;
     case 'simular': sheetSimular(); break;
     case 'analisis': sheetAnalisis(); break;
+    case 'cobro': sheetCobro(); break;
     case 'ing-sumar': { const st=current.ingresos[id], x=config.ingresos.find(i=>i.id===id), cur=current; if(!st||!x) break;
+      if(!(Number(x.estimado)>0)){ sheetCobro(id); break; } // sin monto habitual: se anota el cobro directamente
       delete st.fuera; await saveAll(); render();
       toast(`${x.nombre}: sumado a este mes`, async()=>{ if(current!==cur){ toast('Ya no se puede deshacer'); return; } st.fuera=true; await saveAll(); render(); }); break; }
     case 'ajuste': sheetAjuste(); break;
     case 'fab': /* v3.4: el + sirve para gastos y para ingresos (pedido de Gonzalo 01/12) */
       openSheet({title:'¿Qué querés cargar?', body:`<p class="sheet-note">${esc(current.mesLabel)}</p>`,
-        actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Un ingreso',fn:()=>{ setTimeout(()=>sheetIngreso(null),60); }},{label:'Un gasto',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
+        actions:[{label:'Cobro suelto',cls:'ghost',fn:()=>{ setTimeout(()=>sheetCobro(),60); }},{label:'Un ingreso',fn:()=>{ setTimeout(()=>sheetIngreso(null),60); }},{label:'Un gasto',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
     case 'mov-ver': sheetMovDet(id); break;
@@ -5019,7 +5142,8 @@ document.addEventListener('click', async e=>{
       toast(`${x.nombre}: pagado`, async ()=>{ if(current!==cur){ toast('El mes cambió: no se pudo deshacer'); return; } marcarPago(st,false); await saveAll(); render(); });
       break; }
     case 'toggle-gasto': marcarPago(current.gastos[id], !current.gastos[id].pagado); await saveAll(); render(); break;
-    case 'toggle-ingreso': current.ingresos[id].cobrado=!current.ingresos[id].cobrado; await saveAll(); render(); break;
+    case 'toggle-ingreso': if(cobrosDe(current.ingresos[id]).length){ if(cobSuma(current.ingresos[id],true)) await cobCobrar(id); else sheetCobros(id); break; }
+      current.ingresos[id].cobrado=!current.ingresos[id].cobrado; await saveAll(); render(); break;
     case 'edit-gasto': sheetGasto(id); break;
     case 'add-gasto': sheetGasto(null); break;
     case 'doc-usar': { const d=NUBE.docs.find(x=>x.id===el.dataset.id); if(d && docUsar(d)){ await saveAll(); render(); toast('Monto actualizado'); } break; }
@@ -5039,7 +5163,7 @@ document.addEventListener('click', async e=>{
     case 'aj-no': config.ajusteDic26='no'; await saveAll(); render(); break;
     case 'mas-gasto': openSheet({title:'Agregar un gasto', body:`<p class="sheet-note"><b>Gasto en efectivo:</b> lo que pagás en el día (va a gastos corrientes). Lo que pagás con tarjeta de crédito no hace falta cargarlo: llega en el resumen del mes siguiente.</p><p class="sheet-note"><b>Gasto fijo nuevo:</b> algo que se repite todos los meses.</p>`,
       actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Gasto fijo nuevo',fn:()=>{ setTimeout(()=>sheetGasto(null),60); }},{label:'Gasto en efectivo',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
-    case 'edit-ingreso': if(current.sac?.real!=null && config.ingresos.find(i=>i.id===id)?.sacItem) sheetSac(); else sheetIngreso(id); break;
+    case 'edit-ingreso': if(current.sac?.real!=null && config.ingresos.find(i=>i.id===id)?.sacItem) sheetSac(); else if(cobrosDe(current.ingresos[id]).length) sheetCobros(id); else sheetIngreso(id); break;
     case 'add-ingreso': sheetIngreso(null); break;
     case 'del-mov': { const cur=current, idx=cur.movimientos.findIndex(m=>m.id===id), item=cur.movimientos[idx];
       current.movimientos=current.movimientos.filter(m=>m.id!==id); await saveAll(); render(); adjPurgarLuego(adjDe(item).map(a=>a.id));
