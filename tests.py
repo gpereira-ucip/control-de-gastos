@@ -3849,6 +3849,78 @@ def cobros(b):
         check(i2() == {'real': '', 'cobrado': False, 'fuera': True} and page.locator('[data-key=ip-i2]').count() == 1, f'{label}: sin cobros vuelve a «Posibles»')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def diacobro(b):
+    """(v4.15, ítem 43) Día de cobro esperado y aviso si pasó y no figura como cobrado. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def seed(dias=True):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i3', 'nombre': 'Sanatorio Tres', 'estimado': 500000, 'nota': ''},
+              {'id': 'i2', 'nombre': 'Guardias Dos', 'estimado': 0, 'nota': '', 'eventual': True}]
+        if dias: ii[0]['diaCobro'] = 5; ii[1]['diaCobro'] = 25
+        return {'config': {'ingresos': ii, 'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}, 'i3': {'real': '', 'cobrado': False}, 'i2': {'real': '', 'cobrado': False, 'fuera': True}}, 'movimientos': []},
+                'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.14', 'vistoNovedades': ['4.14'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Día de cobro (v4.15): limpieza, cálculo y datos anteriores')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(False), fecha=F)
+    check(page.locator('#aviso-cobro').count() == 0 and 'Pendiente' in txt(page, '[data-key=i-i1]'), 'sin día de cobro: todo como antes')
+    check(all('diaCobro' not in i for i in get(page, 'config')['ingresos']) and get(page, 'meta')['schemaVersion'] == 5, 'datos y esquema intactos')
+    lim = page.evaluate("""(()=>{ const f=o=>{ limpiarDiaCobro(o); return o.diaCobro===undefined?null:o.diaCobro; };
+        return [f({diaCobro:5}), f({diaCobro:'12'}), f({diaCobro:0}), f({diaCobro:32}), f({diaCobro:4.5}), f({diaCobro:'x'}), f({diaCobro:null}), f({diaCobro:7, eventual:true}), f({})]; })()""")
+    check(lim == [5, 12, None, None, None, None, None, None, None], f'limpieza {lim}')
+    calc = page.evaluate("""(()=>{ const n=new Date(2026,10,20); return [cobroEsperado({diaCobro:5},n), cobroEsperado({diaCobro:31},n), cobroEsperado({diaCobro:20},n), cobroEsperado({diaCobro:5,eventual:true},n), cobroEsperado({},n)]; })()""")
+    check(calc[0] == {'dia': 5, 'iso': '2026-11-05', 'diff': -15} and calc[1] == {'dia': 30, 'iso': '2026-11-30', 'diff': 10} and calc[2]['diff'] == 0 and calc[3] is None and calc[4] is None, f'cálculo {calc}')
+    check(page.evaluate("(()=>{ current.mesLabel='Febrero 2027'; const r=cobroEsperado({diaCobro:31}, new Date(2026,10,20)); current.mesLabel='Noviembre 2026'; return r.iso; })()") == '2027-02-28', '31 en febrero toma el último día')
+    check(page.evaluate("(()=>{ current.mesLabel='Octubre 2026'; const r=cobroEsperado({diaCobro:25}, new Date(2026,10,20)); current.mesLabel='Noviembre 2026'; return r.diff; })()") == -26, 'mes sin cerrar: el día ya pasó')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light')]:
+        label = f'diacobro {w} {theme}'
+        print(f'\n== Día de cobro (v4.15) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(), fecha=F)
+        ing = lambda k: get(page, 'current')['ingresos'][k]
+        check(page.locator('#aviso-cobro').count() == 1, f'{label}: aparece el aviso')
+        a = txt(page, '#aviso-cobro'); check('Hospital Uno: todavía no figura como cobrado' in a and 'Esperado el 5/11 · hace 15 días' in a and '$ 1.000.000' in a and 'Sanatorio' not in a, f'{label}: texto «{a[:160]}»')
+        check('Esperado el 5/11' in txt(page, '[data-key=i-i1]') and 'Se cobra el 25/11' in txt(page, '[data-key=i-i3]'), f'{label}: etiquetas en las filas')
+        no_hscroll(page, w, label); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v415-aviso-{w}-{theme}.png'), full_page=False)
+        page.evaluate('PRIV.on=true; render()'); check('1.000.000' not in txt(page, '#aviso-cobro'), f'{label}: respeta «Ocultar montos»'); page.evaluate('PRIV.on=false; render()')
+        page.click('#aviso-cobro [data-act=aviso-cobrar][data-id=i1]'); page.wait_for_timeout(250)
+        check(ing('i1')['cobrado'] is True and page.locator('#aviso-cobro').count() == 0, f'{label}: «Cobrado» lo marca y el aviso se va')
+        page.click('#toast-undo'); page.wait_for_timeout(250); check(ing('i1')['cobrado'] is False and page.locator('#aviso-cobro').count() == 1, f'{label}: Deshacer')
+        # con el monto real escrito, avisa ese monto
+        page.click('#app .row-main[data-id=i1]'); page.wait_for_selector('.sheet [name=diaCobro]')
+        check(page.input_value('.sheet [name=diaCobro]') == '5' and 'Si pasa el 5' in txt(page, '#dc-hint'), f'{label}: la hoja muestra el día')
+        page.fill('.sheet [name=real]', '950.000'); page.fill('.sheet [name=diaCobro]', '40'); page.click('.sheet [type=submit]')
+        check('del 1 al 31' in txt(page, '.sheet') and get(page, 'config')['ingresos'][0]['diaCobro'] == 5, f'{label}: día inválido no guarda')
+        page.fill('.sheet [name=diaCobro]', '31'); page.wait_for_timeout(100); check('último día' in txt(page, '#dc-hint'), f'{label}: pista de meses cortos')
+        malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}'); page.screenshot(path=str(SHOTS / f'v415-hoja-{w}-{theme}.png'))
+        page.fill('.sheet [name=diaCobro]', '3'); page.click('.sheet [type=submit]'); page.wait_for_timeout(300)
+        check(get(page, 'config')['ingresos'][0]['diaCobro'] == 3 and '$ 950.000' in txt(page, '#aviso-cobro') and 'Esperado el 3/11 · hace 17 días' in txt(page, '#aviso-cobro'), f'{label}: guarda y avisa el monto real')
+        # el otro también atrasado: dos en la lista
+        page.click('#app .row-main[data-id=i3]'); page.wait_for_selector('.sheet [name=diaCobro]'); page.fill('.sheet [name=diaCobro]', '19'); page.click('.sheet [type=submit]'); page.wait_for_timeout(300)
+        a = txt(page, '#aviso-cobro'); check('2 cobros que esperabas' in a and 'ayer' in a and '$ 1.450.000' in a, f'{label}: dos atrasados «{a[:120]}»')
+        # pasar a eventual borra el día; vaciar el día lo saca
+        page.click('#app .row-main[data-id=i3]'); page.wait_for_selector('.sheet [name=diaCobro]'); page.check('.sheet [name=tipo][value=eventual]'); page.wait_for_timeout(100)
+        check(not page.is_visible('.sheet [name=diaCobro]'), f'{label}: en eventual no se pide el día')
+        page.click('.sheet [type=submit]'); page.wait_for_timeout(300); check('diaCobro' not in get(page, 'config')['ingresos'][1], f'{label}: eventual sin día')
+        page.click('#app .row-main[data-id=i1]'); page.wait_for_selector('.sheet [name=diaCobro]'); page.fill('.sheet [name=diaCobro]', ''); page.click('.sheet [type=submit]'); page.wait_for_timeout(300)
+        check('diaCobro' not in get(page, 'config')['ingresos'][0] and page.locator('#aviso-cobro').count() == 0, f'{label}: vaciar el día saca el aviso')
+        # nuevo ingreso con día
+        page.evaluate('sheetIngreso(null)'); page.wait_for_selector('.sheet [name=nombre]'); page.fill('.sheet [name=nombre]', 'Consultorio'); page.fill('.sheet [name=estimado]', '200.000'); page.fill('.sheet [name=diaCobro]', '10'); page.click('.sheet [type=submit]'); page.wait_for_timeout(300)
+        nx = get(page, 'config')['ingresos'][-1]; check(nx['nombre'] == 'Consultorio' and nx['diaCobro'] == 10 and 'Consultorio: todavía no' in txt(page, '#aviso-cobro'), f'{label}: ingreso nuevo con día')
+        # Más tarde: hasta mañana, sobrevive a la recarga
+        page.click('#aviso-cobro [data-act=cobro-luego]'); page.wait_for_timeout(250)
+        check(page.locator('#aviso-cobro').count() == 0 and get(page, 'meta')['cobroAviso'] == {'pospuesto': '2026-11-20'}, f'{label}: «Más tarde»')
+        page.reload(); page.wait_for_selector('.hero'); check(page.locator('#aviso-cobro').count() == 0 and get(page, 'config')['ingresos'][-1]['diaCobro'] == 10, f'{label}: recarga')
+        check(get(page, 'meta')['schemaVersion'] == 5, f'{label}: sin cambio de esquema')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha='2026-11-21T09:00:00')
+    check(page.locator('#aviso-cobro').count() == 1, 'al día siguiente vuelve (sin «Más tarde» de hoy)')
+    page.click('.nav [data-tab=resumen]') if page.locator('.nav [data-tab=resumen]').count() else None
+    page.click('#aviso-cobro [data-act=ver-ingresos]'); page.wait_for_timeout(600)
+    check(page.evaluate("Math.abs(document.getElementById('ingresos-card').getBoundingClientRect().top) < 120"), '«Ver ingresos» lleva a la tarjeta')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3868,7 +3940,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
