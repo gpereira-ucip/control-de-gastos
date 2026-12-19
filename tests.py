@@ -3921,6 +3921,69 @@ def diacobro(b):
     check(page.evaluate("Math.abs(document.getElementById('ingresos-card').getBoundingClientRect().top) < 120"), '«Ver ingresos» lleva a la tarjeta')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def recibo_pct(b):
+    """(v4.16, ítem 44) Porcentaje de descuentos (bruto vs neto) por recibo: solo lee config.recibos, sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    recs = [{'id': 'p1', 'emp': 'Hospital Prueba', 'mes': '2026-09', 'neto': 820000, 'nota': '', 'det': {'bruto': 1000000, 'jub': 110000, 'os': 30000, 'pami': 30000, 'sind': 10000}},
+            {'id': 'p2', 'emp': 'Hospital Prueba', 'mes': '2026-10', 'neto': 800000, 'nota': '', 'det': {'bruto': 1000000, 'jub': 110000, 'os': 30000, 'pami': 30000, 'gan': 30000}},
+            {'id': 'p3', 'emp': 'Clínica Ejemplo', 'mes': '2026-10', 'neto': 425000, 'nota': '', 'det': {'bruto': 500000}},
+            {'id': 'p4', 'emp': 'Clínica Ejemplo', 'mes': '2026-11', 'neto': 430000, 'nota': ''},
+            {'id': 'p5', 'emp': 'Sin Bruto', 'mes': '2026-11', 'neto': 100000, 'nota': ''}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo de prueba', 'estimado': 500000, 'nota': ''}], 'gastos': [], 'presupuestos': {}, 'recibos': recs},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.15', 'vistoNovedades': ['4.15'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1797000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-19T10:00:00'
+    print('\n== Porcentaje de descuentos (v4.16): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("""(()=>{ const R=id=>config.recibos.find(r=>r.id===id);
+        return {p1:recDescInfo(R('p1')), p3:recDescInfo(R('p3')), p4:recDescInfo(R('p4')), p5:recDescInfo(R('p5')),
+          mayor:recDescInfo({neto:900, det:{bruto:800}}), cero:recDescInfo({neto:0, det:{bruto:0, jub:10}}), raro:recDescInfo({neto:'x', det:{bruto:100}}),
+          fila1:recDescFila(R('p1')), fila3:recDescFila(R('p3')), fila5:recDescFila(R('p5')), txt:recPctTxt(18.46)}; })()""")
+    check(r['p1']['base'] == 'det' and r['p1']['desc'] == 180000 and abs(r['p1']['pct'] - 18) < 1e-9, f'con detalle: 180.000 de 1.000.000 = 18 % {r["p1"]}')
+    check(r['p3']['base'] == 'neto' and r['p3']['desc'] == 75000 and abs(r['p3']['pct'] - 15) < 1e-9, f'sin descuentos cargados usa bruto − neto {r["p3"]}')
+    check(r['p4'] is None and r['p5'] is None and r['mayor'] is None and r['cero'] is None and r['raro'] is None, 'sin bruto, bruto 0, neto mayor al bruto o neto inválido: sin porcentaje')
+    check(r['fila1'].replace('\xa0', ' ') == ' · Desc. $ 180.000 · 18 %' and r['fila3'] == ' · Se va el 15 % (bruto vs neto)' and r['fila5'] == '', f'textos de la fila {r["fila1"]!r} {r["fila3"]!r}')
+    check(r['txt'] == '18,5 %', f'redondeo a un decimal con coma {r["txt"]}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light')]:
+        label = f'descuentos {w} {theme}'
+        print(f'\n== Porcentaje de descuentos (v4.16) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed, fecha=F)
+        antes = get(page, 'config')['recibos']
+        page.click('#ingresos-card [data-act=recibos]'); page.wait_for_selector('.sheet .rec-f')
+        filas = txt(page, '.sheet')
+        check('Desc. $ 180.000 · 18 %' in filas and 'Desc. $ 200.000 · 20 %' in filas and 'Se va el 15 % (bruto vs neto)' in filas, f'{label}: porcentaje en cada fila')
+        check(page.locator('.sheet [data-rec-desc]').count() == 2, f'{label}: línea de descuentos solo en los empleadores con bruto')
+        hp = txt(page, '.sheet section.arch-g:has-text("Hospital Prueba") [data-rec-desc]')
+        check('Descuentos: 20 % del bruto en Oct 2026' in hp and '▲ 2 puntos vs Sep 2026' in hp and 'Promedio 19 % en 2 meses' in hp, f'{label}: último mes, variación y promedio «{hp}»')
+        check(page.locator('.sheet section.arch-g:has-text("Hospital Prueba") [data-rec-desc] .down').count() == 1, f'{label}: la suba va en rojo')
+        ce = txt(page, '.sheet section.arch-g:has-text("Clínica Ejemplo") [data-rec-desc]')
+        check('15 % del bruto en Oct 2026 (bruto menos neto)' in ce and 'Promedio' not in ce, f'{label}: con un solo mes y base neto «{ce}»')
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(SHOTS / f'desc-{w}-{theme}.png'))
+        malos = page.evaluate(AUDIT_JS)
+        check(not malos, f'{label}: contraste AA {malos[:3]}')
+        no_hscroll(page, w, label)
+        page.click('[data-rec-abrir=p2]'); page.wait_for_selector('.sheet #rec-det')
+        sm = txt(page, '.sheet #rec-det summary')
+        check('descuentos $ 200.000 (20 %)' in sm, f'{label}: el resumen del detalle dice el % «{sm}»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(get(page, 'config')['recibos'] == antes and get(page, 'meta')['schemaVersion'] == 5, f'{label}: no cambia los datos ni el esquema')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+    print('\n== Porcentaje de descuentos (v4.16): bajada, igual y ocultar montos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    r = page.evaluate("""(()=>{ const a=recDescResumen([{id:'x1',emp:'X',mes:'2026-01',neto:'',det:{bruto:1000,jub:200}},{id:'x2',emp:'X',mes:'2026-02',neto:'',det:{bruto:1000,jub:150}}]);
+        const b=recDescResumen([{id:'y1',emp:'Y',mes:'2026-01',neto:800,det:{bruto:1000}},{id:'y2',emp:'Y',mes:'2026-02',neto:800,det:{bruto:1000}}]);
+        const c=recDescResumen([{id:'z1',emp:'Z',mes:'2026-03',neto:500,det:{bruto:1000,jub:100}},{id:'z2',emp:'Z',mes:'2026-03',neto:400,det:{bruto:1000,jub:300}}]);
+        PRIV.on=true; const d=recDescFila(config.recibos.find(r=>r.id==='p1')); PRIV.on=false; return {a,b,c,d}; })()""")
+    check('▼ 5 puntos' in r['a'] and 'class="up"' in r['a'], 'si bajan los descuentos, ▼ en verde')
+    check('igual que Ene 2026' in r['b'] and '1 punto' not in r['b'], 'mismo porcentaje: «igual que»')
+    check('<b>20 %</b> del bruto en Mar 2026' in r['c'], f'dos recibos del mismo mes se suman: 400 de 2000 = 20 % {r["c"]}')
+    check('•••' in r['d'] and '18 %' in r['d'] and '180' not in r['d'], f'con «Ocultar montos» se ve el % pero no el monto {r["d"]!r}')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -3940,7 +4003,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

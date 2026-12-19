@@ -223,7 +223,7 @@ button.hs::after{content:"›";position:absolute;right:9px;top:50%;transform:tra
 .rec-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .rec-chip{border:1.5px dashed var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:700;min-height:32px}
 .rec-chip:hover{border-color:var(--primary);color:var(--primary)}
-.rec-f .adj-n b{white-space:normal}
+.rec-f .adj-n b{white-space:normal}.rec-f .adj-n small{white-space:normal;overflow:visible;line-height:1.35} /* v4.16: que el % de descuentos se vea entero */
 .rec-imp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px}
 .rec-imp-bar small{color:var(--muted);font-size:12px;flex:1 1 180px}
 .imp-todos{display:flex;gap:8px;align-items:flex-end;margin:0 0 10px}
@@ -745,8 +745,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.15';
+const VERSION = '4.16';
 const CHANGELOG = [
+  {v:'4.16', fecha:'19 dic 2026', items:[
+    'Recibos de sueldo: cada recibo muestra qué porcentaje del bruto se va en descuentos (por ejemplo, «Desc. $ 185.000 · 18,5 %»). Si no cargaste el detalle pero sí el bruto y el neto, lo calcula con esos dos.',
+    'Debajo de cada empleador, una línea con el porcentaje del último mes, cuánto cambió contra el anterior (en puntos) y el promedio. Si los descuentos suben, aparece en rojo.',
+    'En el «Detalle del recibo», el resumen de arriba también dice el porcentaje.'
+  ]},
   {v:'4.15', fecha:'18 dic 2026', items:[
     'Día de cobro: en cada ingreso fijo podés anotar qué día del mes lo cobrás (por ejemplo, el 5). La fila muestra «Se cobra el 5/12».',
     'Si pasó ese día y todavía no lo marcaste como cobrado, el Resumen te avisa con cuánto esperabas y un botón «Cobrado» (con Deshacer). Si preferís, «Más tarde» lo guarda hasta mañana.',
@@ -2096,6 +2101,28 @@ const recM = n => Number.isInteger(Number(n)) ? money(n) : money2(n); // centavo
 const recDescTotal = det => det ? REC_DESC.reduce((a,[k])=>a+(Number(det[k])||0),0) : 0;
 const recAdicTotal = det => det ? REC_ADIC.reduce((a,[k])=>a+(Number(det[k])||0),0) : 0;
 const recHayDesc = det => !!det && REC_DESC.some(([k])=>det[k]!=null);
+/* (v4.16, ítem 44) Porcentaje de descuentos de un recibo: con el detalle (bruto y descuentos) → base 'det';
+   sin descuentos cargados pero con bruto y neto (neto ≤ bruto) → base 'neto' (bruto − neto). Sin bruto > 0: null. Solo lee. */
+function recDescInfo(r){
+  const det=r&&r.det, bruto=Number(det?.bruto); if(!det || !(bruto>0)) return null;
+  if(recHayDesc(det)){ const desc=recDescTotal(det); return {bruto, desc, pct:desc/bruto*100, base:'det'}; }
+  const neto=r.neto; if(neto==='' || neto==null || !isFinite(Number(neto)) || Number(neto)>bruto) return null;
+  const desc=Math.round((bruto-Number(neto))*100)/100; return {bruto, desc, pct:desc/bruto*100, base:'neto'};
+}
+const recPctTxt = p => numStr(Math.round(p*10)/10)+' %';
+function recDescFila(r){ const i=recDescInfo(r);
+  if(i && i.base==='det') return ` · Desc. ${recM(i.desc)} · ${recPctTxt(i.pct)}`;
+  if(i) return ` · Se va el ${recPctTxt(i.pct)} (bruto vs neto)`;
+  return recHayDesc(r.det) ? ' · Desc. '+recM(recDescTotal(r.det)) : ''; }
+/* Línea de descuentos por empleador: % del último mes con datos (suma del mes ÷ bruto del mes), variación en puntos contra el anterior y promedio. */
+function recDescResumen(g){
+  const by=new Map(); g.forEach(r=>{ const i=recDescInfo(r); if(!i) return; const o=by.get(r.mes)||{mes:r.mes, d:0, b:0, neto:false}; o.d+=i.desc; o.b+=i.bruto; if(i.base==='neto') o.neto=true; by.set(r.mes,o); });
+  const l=[...by.values()].sort((a,b)=>a.mes.localeCompare(b.mes)).map(o=>({...o, pct:o.d/o.b*100}));
+  if(!l.length) return '';
+  const u=l[l.length-1], a=l.length>1?l[l.length-2]:null, dif=a?Math.round((u.pct-a.pct)*10)/10:null, prom=l.reduce((s,x)=>s+x.pct,0)/l.length;
+  const v = dif==null ? '' : dif===0 ? ` · igual que ${esc(recMesCorto(a.mes))}` : ` · <span class="${dif>0?'down':'up'}">${dif>0?'▲':'▼'} ${numStr(Math.abs(dif))} punto${Math.abs(dif)===1?'':'s'}</span> vs ${esc(recMesCorto(a.mes))}`;
+  return `<p class="rec-evo-res rec-desc-res" data-rec-desc>Descuentos: <b>${recPctTxt(u.pct)}</b> del bruto en ${esc(recMesCorto(u.mes))}${u.neto?' (bruto menos neto)':''}${v}${l.length>1?`<br>Promedio ${recPctTxt(prom)} en ${l.length} meses`:''}</p>`;
+}
 /* Cuenta del recibo con lo escrito en la hoja (sin guardar): {bruto, desc, adic, calc (bruto − descuentos o null), neto, hayDesc}. */
 function recCuentaForm(form){
   const v=k=>{ const r=leerMonto(form.querySelector(`[name="${k}"]`)?.value||''); return r.error||r.n===''?null:r.n; };
@@ -2239,9 +2266,9 @@ function sheetRecibos(foco){
     : `<p class="sheet-note">${l.length} recibo${l.length>1?'s':''}${nArch?` · ${nArch} archivo${nArch>1?'s':''}`:''}, por empleador, año y mes. Los archivos quedan en este dispositivo.</p>`+gs.map(g=>{
       g.sort((A,B)=>B.mes.localeCompare(A.mes)); const falt=recFaltan(g); let anio=null;
       const filas=g.map(r=>{ const y=r.mes.slice(0,4), n=adjDe(r).length, h=y!==anio?`<li class="arch-anio" aria-hidden="true">${y}</li>`:''; anio=y;
-        return h+`<li class="arch-f rec-f" data-rec="${esc(r.id)}">${svg(n?'doc':'recibo')}<span class="adj-n"><b>${esc(recMesTxt(r.mes))}</b><small>${n?`${n} archivo${n>1?'s':''}`:'Sin archivo'}${r.det?.bruto!=null?' · Bruto '+recM(r.det.bruto):''}${recHayDesc(r.det)?' · Desc. '+recM(recDescTotal(r.det)):''}${r.nota?' · '+esc(r.nota):''}</small></span>${r.neto!==''?`<span class="rec-neto">${money(r.neto)}</span>`:''}<button type="button" class="link" data-rec-abrir="${esc(r.id)}" aria-label="Abrir el recibo de ${esc(r.emp)} de ${esc(recMesTxt(r.mes))}">Abrir</button></li>`; }).join('');
+        return h+`<li class="arch-f rec-f" data-rec="${esc(r.id)}">${svg(n?'doc':'recibo')}<span class="adj-n"><b>${esc(recMesTxt(r.mes))}</b><small>${n?`${n} archivo${n>1?'s':''}`:'Sin archivo'}${r.det?.bruto!=null?' · Bruto '+recM(r.det.bruto):''}${recDescFila(r)}${r.nota?' · '+esc(r.nota):''}</small></span>${r.neto!==''?`<span class="rec-neto">${money(r.neto)}</span>`:''}<button type="button" class="link" data-rec-abrir="${esc(r.id)}" aria-label="Abrir el recibo de ${esc(r.emp)} de ${esc(recMesTxt(r.mes))}">Abrir</button></li>`; }).join('');
       const fh = falt.length ? `<div class="rec-falta" role="group" aria-label="Meses sin recibo de ${esc(g[0].emp)}">Falta${falt.length>1?'n':''} ${falt.length} mes${falt.length>1?'es':''}: tocá uno para cargarlo.<div class="rec-chips">${falt.slice(-12).reverse().map(k=>`<button type="button" class="rec-chip" data-rec-nuevo="${esc(k)}" data-emp="${esc(g[0].emp)}" aria-label="Cargar el recibo de ${esc(g[0].emp)} de ${esc(recMesTxt(k))}">${esc(recMesCorto(k))}</button>`).join('')}${falt.length>12?`<span class="rec-falta">y ${falt.length-12} más</span>`:''}</div></div>` : '';
-      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${recEvoBloque(g)}${recBajaBloque(g)}${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
+      return `<section class="arch-g"><h4>${esc(g[0].emp)}<span>${g.length} recibo${g.length>1?'s':''}</span></h4>${recEvoBloque(g)}${recDescResumen(g)}${recBajaBloque(g)}${fh}<ul class="adj-list arch-list" aria-label="Recibos de ${esc(g[0].emp)}">${filas}</ul></section>`;
     }).join('');
   const imp = adjDisponible() ? `<div class="rec-imp-bar"><label class="adj-add">${svg('clip')}<span>Importar varios</span><input type="file" id="rec-multi" class="sr-only" multiple accept="image/*,application/pdf"></label><small>Elegí varios PDF juntos: la app lee el empleador y el mes del nombre de cada archivo.</small></div>` : '';
   openSheet({title:'Recibos de sueldo', body:imp+body, actions:[{label:'Listo',cls:'ghost',fn:()=>true},{label:'Agregar recibo',primary:true,fn:()=>{ sheetRecibo(null); return false; }}]});
@@ -2438,7 +2465,7 @@ function sheetRecibo(id, pre){
     <div class="field"><label>Neto cobrado</label><input class="inp money" name="neto" inputmode="decimal" value="${numStr(x.neto)}" placeholder="Opcional"></div>
     <div class="field full"><label>Nota</label><input class="inp" name="nota" value="${esc(x.nota||'')}" placeholder="Opcional (ej: incluye guardias)" maxlength="200" autocomplete="off"></div>
     ${(dt=>{ const c=(k,l,full)=>`<div class="field${full?' full':''}"><label>${l}</label><input class="inp money" name="d_${k}" inputmode="decimal" value="${numStr(dt[k])}" placeholder="$ 0" autocomplete="off"></div>`;
-      return `<details class="mas full" id="rec-det" ${(x.det || ui.recDet)?'open':''}><summary><span><b>Detalle del recibo</b><small>${x.det?.bruto!=null?`Bruto ${recM(x.det.bruto)}${recHayDesc(x.det)?` · descuentos ${recM(recDescTotal(x.det))}`:''}`:'Bruto, descuentos y adicionales (opcional)'}</small></span></summary><div class="fields">
+      return `<details class="mas full" id="rec-det" ${(x.det || ui.recDet)?'open':''}><summary><span><b>Detalle del recibo</b><small>${x.det?.bruto!=null?`Bruto ${recM(x.det.bruto)}${recHayDesc(x.det)?` · descuentos ${recM(recDescTotal(x.det))}${x.det.bruto>0?` (${recPctTxt(recDescTotal(x.det)/x.det.bruto*100)})`:''}`:''}`:'Bruto, descuentos y adicionales (opcional)'}</small></span></summary><div class="fields">
       ${c('bruto','Sueldo bruto',true)}
       <p class="rec-det-h">Descuentos</p>${REC_DESC.map(([k,l])=>c(k,l)).join('')}
       <p class="rec-det-h">Adicionales <small>(ya incluidos en el bruto)</small></p>${REC_ADIC.map(([k,l])=>c(k,l)).join('')}
