@@ -520,7 +520,15 @@ details.mas>.fields{padding:2px 12px 14px}
 .tipo-ing b{display:block;font-size:14px}.tipo-ing small{display:block;font-size:12px;color:var(--muted)}
 .cob-f{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}.cob-l{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--border)}.cob-f .sac-f{flex:1;min-width:0}.cob-ok{flex:none;padding:9px 12px;font-size:13px;min-height:44px}
 .card-pie.dos{align-items:center;gap:6px 8px;flex-wrap:wrap}.card-pie.dos .mas-btn{margin-left:auto}.cob-btn{min-height:44px;padding:8px 12px;font-size:13.5px}
-.cob-nota{margin:10px 0 0;font-size:13px;color:var(--muted)}.amt.por{color:var(--muted)}
+.cob-nota{margin:10px 0 0;font-size:13px;color:var(--muted)}
+.arch-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 6px}.arch-links .arch-link{margin:8px 0 0}
+.tag.cob-q{background:color-mix(in srgb,var(--primary) 12%,var(--surface));color:var(--primary)}.tag.cons-viejo{background:color-mix(in srgb,var(--neg) 12%,var(--surface));color:var(--neg)}
+.sheet .cons-h{font-size:12.5px;font-weight:800;color:var(--muted);margin:18px 0 6px;letter-spacing:.04em;text-transform:uppercase;display:block}
+.cons-g{margin:0 0 6px}.cons-gh{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:4px 0}.cons-gh span{color:var(--muted);font-weight:700;white-space:nowrap}
+.cons-t{border-top:1px solid var(--border)}.cons-r{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr;gap:8px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13.5px;align-items:baseline}
+.cons-r span{min-width:0;overflow-wrap:anywhere}.cons-r span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.cons-r small{color:var(--muted);font-size:12px;white-space:nowrap}
+.cons-th{font-size:12px;color:var(--muted);font-weight:700}.cons-cob{margin:10px 0 0}.cons-cob summary{cursor:pointer;color:var(--primary);font-weight:700;font-size:13.5px;padding:8px 0;min-height:44px;display:flex;align-items:center}
+.cons-vacio{margin:12px 0 0}.amt.por{color:var(--muted)}
 .ip-btn{padding:7px 12px;font-size:13px;flex:none}.ip-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round}
 .paq-l{list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--border)}
 .paq-l li{display:flex;flex-direction:column;gap:2px;padding:10px 2px;border-bottom:1px solid var(--border);font-size:14px}
@@ -745,8 +753,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.16';
+const VERSION = '4.17';
 const CHANGELOG = [
+  {v:'4.17', fecha:'20 dic 2026', items:[
+    'Cobros del consultorio: al anotar un cobro suelto, elegí en «¿Quién paga?» si es una consulta particular o una obra social (con su nombre; la app te sugiere las que ya usaste).',
+    'En Ingresos, «Cobros del consultorio» muestra cuánto cobraste de particulares y de obras sociales, y lo que falta cobrar agrupado por obra social, con cuántos días pasaron. «Ya lo cobré» lo pasa a cobrado, con Deshacer.',
+    'Lo que falta cobrar sigue pasando solo al mes siguiente, y abajo tenés los meses anteriores. También está en el menú ⋮, en el Excel (CSV) y en el informe del mes.'
+  ]},
   {v:'4.16', fecha:'19 dic 2026', items:[
     'Recibos de sueldo: cada recibo muestra qué porcentaje del bruto se va en descuentos (por ejemplo, «Desc. $ 185.000 · 18,5 %»). Si no cargaste el detalle pero sí el bruto y el neto, lo calcula con esos dos.',
     'Debajo de cada empleador, una línea con el porcentaje del último mes, cuánto cambió contra el anterior (en puntos) y el promedio. Si los descuentos suben, aparece en rojo.',
@@ -3130,12 +3143,17 @@ function gastoFueraRow(x){
    pendiente (cobSync): lo pendiente no entra en totals(), igual que el aguinaldo. Al cerrar el mes, lo cobrado queda en
    hist[].detalle.cobros = {ingresoId:{nombre, l}} y lo pendiente pasa al mes nuevo (cobParaCerrar). */
 const cobrosDe = st => Array.isArray(st?.cobros) ? st.cobros : [];
+/* Cobros del consultorio (v4.17, ítem 45): cada cobro puede llevar quien = 'part' (consulta particular) | 'os' (obra social,
+   con os = nombre, hasta 40). Opcional y limpiado en limpiarCobros: sin cambio de esquema. */
+const COB_OS_MAX = 40, COB_VIEJO_DIAS = 30;
+const cobQuienLimpio = c => c?.quien==='part' ? {quien:'part'} : c?.quien==='os' ? {quien:'os', ...(typeof c.os==='string' && c.os.trim() ? {os:c.os.trim().slice(0,COB_OS_MAX)} : {})} : {};
+const cobQuien = c => c?.quien==='os' ? (c.os || 'Obra social') : c?.quien==='part' ? 'Particular' : '';
 const cobSuma = (st, pend) => Math.round(cobrosDe(st).filter(c=>!!c.pend===pend).reduce((a,c)=>a+c.monto,0)*100)/100;
 function cobSync(st){ if(!cobrosDe(st).length) return; st.real=cobSuma(st,false); st.cobrado=st.real>0 && !st.cobros.some(c=>c.pend); }
 function limpiarCobros(st){
   if(!st || typeof st!=='object' || st.cobros===undefined) return;
   const l=(Array.isArray(st.cobros)?st.cobros:[]).filter(c=>c && typeof c==='object' && sacNum(c.monto)>0).map(c=>({id:String(c.id||uid()), desc:typeof c.desc==='string'?c.desc.slice(0,60):'',
-    monto:Number(c.monto), fecha:isoOk(c.fecha)?c.fecha:'', ...(c.pend===true?{pend:true}:isoOk(c.fc)?{fc:c.fc}:{})}));
+    monto:Number(c.monto), fecha:isoOk(c.fecha)?c.fecha:'', ...(c.pend===true?{pend:true}:isoOk(c.fc)?{fc:c.fc}:{}), ...cobQuienLimpio(c)}));
   if(!l.length){ delete st.cobros; return; }
   st.cobros=l; delete st.fuera; cobSync(st);
 }
@@ -3167,7 +3185,7 @@ function sheetCobros(id){
   openSheet({title:`Cobros de ${esc(x.nombre)}`, body:`<div class="parc-res"><div><span>Cobrado</span><b>${money(cobSuma(st,false))}</b></div><div><span>Falta cobrar</span><b>${money(pend)}</b></div><div><span>Cobros</span><b>${l.length}</b></div></div>
     <p class="sheet-note" style="margin-top:10px">Tocá uno para cambiarlo.${pend?' Lo que falta cobrar no está en tu «Dinero disponible».':''}</p>
     <ul class="cob-l" aria-label="Cobros de ${esc(current.mesLabel)}">${l.map(c=>`<li class="cob-f"><button type="button" class="sac-f" data-cob="${esc(c.id)}" aria-label="${esc(c.desc||'Cobro')}${c.fecha?' del '+fechaCorta(c.fecha):''}, ${money(c.monto)}, ${cobEstado(c).toLowerCase()}. Cambiar">
-      <span class="sac-n"><b>${esc(c.desc||'Cobro')}</b><span class="row-meta"><span class="tag ${c.pend?'warn':'ok'}">${cobEstado(c)}</span>${c.fecha?`<span>${fechaCorta(c.fecha)}</span>`:''}</span></span><span class="sac-v"><b>${money(c.monto)}</b></span></button>
+      <span class="sac-n"><b>${esc(c.desc||'Cobro')}</b><span class="row-meta"><span class="tag ${c.pend?'warn':'ok'}">${cobEstado(c)}</span>${c.quien?`<span class="tag cob-q">${esc(cobQuien(c))}</span>`:''}${c.fecha?`<span>${fechaCorta(c.fecha)}</span>`:''}</span></span><span class="sac-v"><b>${money(c.monto)}</b></span></button>
       ${c.pend?`<button type="button" class="btn ghost cob-ok" data-cob-ok="${esc(c.id)}" aria-label="Ya cobré ${esc(c.desc||'este cobro')}, ${money(c.monto)}">Ya lo cobré</button>`:''}</li>`).join('')}</ul>
     <button type="button" class="link" id="cob-edit">Cambiar el nombre o los datos de «${esc(x.nombre)}»</button>`,
     actions:[{label:'Listo',cls:'ghost',fn:()=>{}},{label:'Anotar otro',primary:true,fn:()=>{ sheetCobro(id); return false; }}]});
@@ -3177,12 +3195,16 @@ function sheetCobros(id){
   f.querySelectorAll('[data-cob-ok]').forEach(b=>b.onclick=async()=>{ await cobCobrar(id, b.dataset.cobOk); sheetCobros(id); });
 }
 /* Alta (id opcional: de qué ingreso) y cambio (cid) de un cobro. */
-function sheetCobro(id, cid){
+function sheetCobro(id, cid, pre={}){
   const evs=config.ingresos.filter(x=>x.eventual===true && !x.sacItem), c=cid?cobrosDe(current.ingresos[id]).find(q=>q.id===cid):null; if(cid && !c) return;
-  const x=id?config.ingresos.find(i=>i.id===id):null, volver=()=>{ if(id && cobrosDe(current.ingresos[id]).length) sheetCobros(id); else closeSheet(); };
+  const x=id?config.ingresos.find(i=>i.id===id):null, volver=pre.volver || (()=>{ if(id && cobrosDe(current.ingresos[id]).length) sheetCobros(id); else closeSheet(); });
+  /* Desde «Cobros del consultorio»: se elige solo el ingreso que dice «consultorio» o se propone crearlo. */
+  const quien0=c ? (c.quien||'') : (pre.quien||''), evCons=pre.quien && !id ? evs.find(e=>normTxt(e.nombre).includes('consult')) : null, nuevoCons=pre.quien && !id && !evCons;
   const actions=[ c ? {label:'Quitar',cls:'danger',fn:async()=>{ await cobGuardar(id, 'Cobro quitado', ()=>{ const st=current.ingresos[id]; st.cobros=cobrosDe(st).filter(q=>q.id!==cid); }); volver(); return false; }} : {label:'Cancelar',cls:'ghost',fn:()=>{ volver(); return false; }},
     {label:c?'Guardar':'Anotar',primary:true,fn:async(form,fd)=>{
       const errores={}, avisos={}, monto=montoCampo(fd,'monto',errores,true), fecha=String(fd.get('fecha')||''), desc=String(fd.get('desc')||'').trim(), pend=fd.get('estado')==='pend';
+      const quien=['part','os'].includes(fd.get('quien'))?fd.get('quien'):'', os=String(fd.get('os')||'').trim().slice(0,COB_OS_MAX);
+      if(quien==='os' && !os) errores.os='Escribí cuál obra social (por ejemplo, OSDE)';
       let dest=id||String(fd.get('fuente')||''), nombre=String(fd.get('nuevo')||'').trim(), nuevo=false;
       if(!isoOk(fecha) && !(c && !c.fecha && !fecha)) errores.fecha='Elegí la fecha';
       if(dest==='nuevo'){
@@ -3197,22 +3219,24 @@ function sheetCobro(id, cid){
       if(!errores.fecha && !pend && fecha>todayISO()) avisos.fecha='Es una fecha que todavía no llegó. ¿Ya lo cobraste?';
       if(!validarForm(form, errores, avisos)) return false;
       if(nuevo){ dest=uid(); config.ingresos.push({id:dest, nombre, estimado:0, nota:'', eventual:true}); current.ingresos[dest]={real:'',cobrado:false}; }
-      const d={id:c?c.id:uid(), desc, monto, fecha, ...(pend?{pend:true}: c?.pend?{fc:todayISO()} : c?.fc?{fc:c.fc}:{})}, nom=config.ingresos.find(i=>i.id===dest).nombre;
+      const d={id:c?c.id:uid(), desc, monto, fecha, ...(pend?{pend:true}: c?.pend?{fc:todayISO()} : c?.fc?{fc:c.fc}:{}), ...cobQuienLimpio({quien, os})}, nom=config.ingresos.find(i=>i.id===dest).nombre;
       await cobGuardar(dest, c?'Cambios guardados':`${nom}: ${money(monto)}${pend?' por cobrar':''}`, ()=>{ const st=current.ingresos[dest] ||= {real:'',cobrado:false}, pr=cobPrevio(st);
         st.cobros = c ? cobrosDe(st).map(q=>q.id===cid?d:q) : [...(pr?[pr]:[]), ...cobrosDe(st), d]; }, nuevo);
-      sheetCobros(dest); return false; }}];
+      if(pre.volver) pre.volver(); else sheetCobros(dest); return false; }}];
   openSheet({title:c?'Cambiar cobro':x?`Cobro de ${esc(x.nombre)}`:'Anotar un cobro suelto', actions, body:`${c?'':'<p class="sheet-note">Una guardia extra, un honorario, una consulta: cada uno con su fecha.</p>'}<div class="fields">
-    ${id?'':`<div class="field full"><label>¿De dónde viene?</label><select class="inp" name="fuente">${evs.map(e=>`<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join('')}<option value="nuevo">Otro lugar…</option></select></div>
-    <div class="field full" id="f-cob-nuevo"><label>Nombre del lugar o trabajo</label><input class="inp" name="nuevo" maxlength="60" placeholder="Ej: Guardias extra" autocomplete="off"></div>`}
+    ${id?'':`<div class="field full"><label>¿De dónde viene?</label><select class="inp" name="fuente">${evs.map(e=>`<option value="${esc(e.id)}"${evCons===e?' selected':''}>${esc(e.nombre)}</option>`).join('')}<option value="nuevo"${nuevoCons?' selected':''}>Otro lugar…</option></select></div>
+    <div class="field full" id="f-cob-nuevo"><label>Nombre del lugar o trabajo</label><input class="inp" name="nuevo" maxlength="60" placeholder="Ej: Guardias extra" autocomplete="off" value="${nuevoCons?'Consultorio':''}"></div>`}
     <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" value="${c?numStr(c.monto):''}" placeholder="$ 0" autocomplete="off"></div>
     <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${esc(c?c.fecha:todayISO())}"></div>
-    <div class="field full"><label>Detalle</label><input class="inp" name="desc" value="${esc(c?.desc||'')}" maxlength="60" placeholder="Opcional. Ej: Guardia del sábado" autocomplete="off"></div>
+    <div class="field full"><label>Detalle</label><input class="inp" name="desc" value="${esc(c?.desc||'')}" maxlength="60" placeholder="${pre.quien?'Opcional. Ej: Consulta de control':'Opcional. Ej: Guardia del sábado'}" autocomplete="off"></div>
+    <div class="field"><label for="cob-quien">¿Quién paga?</label><select class="inp" name="quien" id="cob-quien"><option value=""${quien0?'':' selected'}>No es del consultorio</option><option value="part"${quien0==='part'?' selected':''}>Particular</option><option value="os"${quien0==='os'?' selected':''}>Obra social</option></select></div>
+    <div class="field" id="f-cob-os"><label for="cob-os">¿Cuál obra social?</label><input class="inp" name="os" id="cob-os" maxlength="${COB_OS_MAX}" value="${esc(c?.os||'')}" placeholder="Ej: OSDE" autocomplete="off" list="cob-os-sugs"><datalist id="cob-os-sugs">${osNombres().map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div>
     <fieldset class="tipo-ing full"><legend>¿Ya lo cobraste?</legend>
       <label><input type="radio" name="estado" value="ok" ${c?.pend?'':'checked'}><span><b>Sí</b><small>Suma este mes</small></span></label>
       <label><input type="radio" name="estado" value="pend" ${c?.pend?'checked':''}><span><b>Todavía no</b><small>Queda por cobrar</small></span></label></fieldset>
     <p class="frec-hint" id="cob-hint" aria-live="polite"></p></div>`});
   const f=sheetActual?.form; if(!f) return;
-  const upd=()=>{ const s=f.querySelector('[name=fuente]'), n=f.querySelector('#f-cob-nuevo'); if(n) n.hidden=s.value!=='nuevo';
+  const upd=()=>{ const s=f.querySelector('[name=fuente]'), n=f.querySelector('#f-cob-nuevo'); if(n) n.hidden=s.value!=='nuevo'; f.querySelector('#f-cob-os').hidden=f.querySelector('[name=quien]').value!=='os';
     const st=c?null:current.ingresos[id||s.value], pr=cobPrevio(st);
     f.querySelector('#cob-hint').textContent = pr ? `Los ${money(pr.monto)} que ya tenías anotados este mes quedan como primer cobro (${pr.pend?'por cobrar':'cobrado'}).` : ''; };
   upd(); f.addEventListener('change',upd);
@@ -3222,6 +3246,59 @@ function cobParaCerrar(){
   const h={}, pend=[]; config.ingresos.forEach(x=>{ const l=cobrosDe(current.ingresos[x.id]), ok=l.filter(c=>!c.pend), p=l.filter(c=>c.pend);
     if(ok.length) h[x.id]={nombre:x.nombre, l:ok.map(c=>({...c}))}; if(p.length) pend.push({id:x.id, nombre:x.nombre, l:p.map(c=>({...c}))}); });
   return {hist:h, pend, total:pend.reduce((a,o)=>a+o.l.reduce((b,c)=>b+c.monto,0),0)};
+}
+/* ---------- Cobros del consultorio (v4.17, ítem 45) ----------
+   Solo lee: los cobros sueltos con «quien» del mes abierto (lo pendiente de meses anteriores ya pasó solo al cerrar) y
+   hist[].detalle.cobros. Grupos: «Particular» y una por obra social (mismo nombre sin tildes ni mayúsculas = la misma). */
+const r2 = v => Math.round(v*100)/100;
+function osNombres(){
+  const m=new Map(), add=c=>{ if(c?.quien==='os' && typeof c.os==='string' && c.os.trim() && !m.has(normTxt(c.os))) m.set(normTxt(c.os), c.os.trim()); };
+  config.ingresos.forEach(x=>cobrosDe(current.ingresos[x.id]).forEach(add));
+  (hist||[]).forEach(h=>Object.values(h?.detalle?.cobros||{}).forEach(o=>(Array.isArray(o?.l)?o.l:[]).forEach(add)));
+  return [...m.values()].sort((a,b)=>a.localeCompare(b,'es'));
+}
+const diasDesde = iso => isoOk(iso) ? Math.round((new Date(todayISO()+'T12:00:00') - new Date(iso+'T12:00:00'))/864e5) : null;
+function consData(){
+  const mes=[]; config.ingresos.forEach(x=>cobrosDe(current.ingresos[x.id]).forEach(c=>{ if(c.quien==='part' || c.quien==='os') mes.push({x, c}); }));
+  const gs=new Map();
+  mes.forEach(o=>{ const k=o.c.quien==='os'?'os:'+normTxt(o.c.os||''):'part', g=gs.get(k) || {k, nombre:cobQuien(o.c), os:o.c.quien==='os', cob:0, pend:0, n:0, l:[]};
+    if(o.c.pend) g.pend=r2(g.pend+o.c.monto); else g.cob=r2(g.cob+o.c.monto); g.n++; g.l.push(o); gs.set(k,g); });
+  const grupos=[...gs.values()].sort((a,b)=>(a.os-b.os) || (b.pend-a.pend) || a.nombre.localeCompare(b.nombre,'es'));
+  grupos.forEach(g=>g.l.sort((a,b)=>(a.c.fecha||'9999').localeCompare(b.c.fecha||'9999')));
+  const sum=f=>r2(mes.filter(o=>f(o.c)).reduce((a,o)=>a+o.c.monto,0));
+  const tot={part:sum(c=>c.quien==='part' && !c.pend), os:sum(c=>c.quien==='os' && !c.pend), pend:sum(c=>!!c.pend)};
+  const ant=(hist||[]).map(h=>{ let part=0, os=0; Object.values(h?.detalle?.cobros||{}).forEach(o=>(Array.isArray(o?.l)?o.l:[]).forEach(c=>{ const v=Number(c?.monto)>0?Number(c.monto):0;
+      if(c?.quien==='part') part+=v; else if(c?.quien==='os') os+=v; }));
+    return {mes:h.mesLabel, part:r2(part), os:r2(os)}; }).filter(o=>o.part||o.os).slice(0,12);
+  return {mes, grupos, tot, ant};
+}
+function consCobroFila(o){
+  const c=o.c, d=c.pend?diasDesde(c.fecha):null, viejo=d!==null && d>=COB_VIEJO_DIAS, ref=`${esc(o.x.id)}|${esc(c.id)}`;
+  const cuando = c.fecha ? (c.pend && d>0 ? `${fechaCorta(c.fecha)} · hace ${d} ${d===1?'día':'días'}` : fechaCorta(c.fecha)) : '';
+  return `<li class="cob-f"><button type="button" class="sac-f" data-cons-edit="${ref}" aria-label="${esc(c.desc||'Cobro')}${c.fecha?' del '+fechaCorta(c.fecha):''}, ${esc(o.x.nombre)}, ${money(c.monto)}, ${cobEstado(c).toLowerCase()}${viejo?', hace más de un mes':''}. Cambiar">
+    <span class="sac-n"><b>${esc(c.desc||o.x.nombre)}</b><span class="row-meta">${c.pend?`<span class="tag ${viejo?'cons-viejo':'warn'}">${viejo?'Hace más de un mes':'Falta cobrar'}</span>`:`<span class="tag ok">${cobEstado(c)}</span>`}${cuando?`<span>${cuando}</span>`:''}</span></span><span class="sac-v"><b>${money(c.monto)}</b></span></button>
+    ${c.pend?`<button type="button" class="btn ghost cob-ok" data-cons-ok="${ref}" aria-label="Ya cobré ${esc(c.desc||'este cobro')}, ${money(c.monto)}">Ya lo cobré</button>`:''}</li>`;
+}
+function sheetConsultorio(){
+  const d=consData(), pend=d.grupos.filter(g=>g.pend>0), volver=()=>sheetConsultorio();
+  const vacio = !d.mes.length ? `<div class="empty cons-vacio"><b>Todavía no hay cobros del consultorio este mes</b>Tocá «Anotar cobro» y elegí «Particular» u «Obra social» en «¿Quién paga?». Lo que no te pagaron todavía queda acá, por obra social, hasta que lo cobres.</div>` : '';
+  openSheet({title:'Cobros del consultorio', body:`<p class="sheet-note">${esc(current.mesLabel)}: consultas particulares y obras sociales. Lo que falta cobrar no está en tu «Dinero disponible» y pasa solo al mes siguiente.</p>
+    <div class="parc-res" id="cons-tot"><div><span>Particulares</span><b>${money(d.tot.part)}</b></div><div><span>Obras sociales</span><b>${money(d.tot.os)}</b></div><div><span>Falta cobrar</span><b>${money(d.tot.pend)}</b></div></div>
+    ${vacio}
+    ${pend.length?`<h3 class="cons-h">Pendientes de cobro</h3>${pend.map(g=>`<section class="cons-g" data-cons-g="${esc(g.k)}"><div class="cons-gh"><b>${esc(g.nombre)}</b><span>falta ${money(g.pend)}</span></div>
+      <ul class="cob-l" aria-label="Pendientes de ${esc(g.nombre)}">${g.l.filter(o=>o.c.pend).map(consCobroFila).join('')}</ul></section>`).join('')}`:''}
+    ${d.grupos.length?`<h3 class="cons-h">Este mes, por quién paga</h3><div class="cons-t" role="table" aria-label="Cobros por quién paga">
+      <div class="cons-r cons-th" role="row"><span role="columnheader">Quién paga</span><span role="columnheader">Cobrado</span><span role="columnheader">Falta</span></div>
+      ${d.grupos.map(g=>`<div class="cons-r" role="row" data-cons-r="${esc(g.k)}"><span role="cell">${esc(g.nombre)} <small>${g.n} ${g.n===1?'cobro':'cobros'}</small></span><span role="cell">${money(g.cob)}</span><span role="cell">${g.pend?money(g.pend):'—'}</span></div>`).join('')}</div>
+      ${d.grupos.some(g=>g.cob>0)?`<details class="cons-cob"><summary>Ver lo cobrado este mes</summary><ul class="cob-l">${d.mes.filter(o=>!o.c.pend).sort((a,b)=>(a.c.fecha||'').localeCompare(b.c.fecha||'')).map(o=>consCobroFila(o).replace('<b>'+esc(o.c.desc||o.x.nombre)+'</b>','<b>'+esc(o.c.desc||o.x.nombre)+'</b> <small>'+esc(cobQuien(o.c))+'</small>')).join('')}</ul></details>`:''}`:''}
+    ${d.ant.length?`<h3 class="cons-h">Meses anteriores</h3><div class="cons-t" role="table" aria-label="Cobros del consultorio de meses anteriores">
+      <div class="cons-r cons-th" role="row"><span role="columnheader">Mes</span><span role="columnheader">Particulares</span><span role="columnheader">Obras sociales</span></div>
+      ${d.ant.map(o=>`<div class="cons-r" role="row"><span role="cell">${esc(o.mes)}</span><span role="cell">${money(o.part)}</span><span role="cell">${money(o.os)}</span></div>`).join('')}</div>`:''}`,
+    actions:[{label:'Listo',cls:'ghost',fn:()=>{}},{label:'Anotar cobro',primary:true,fn:()=>{ sheetCobro(null, null, {quien:'part', volver}); return false; }}]});
+  const f=sheetActual?.form; if(!f) return; f.dataset.cons='1';
+  const par=v=>String(v||'').split('|');
+  f.querySelectorAll('[data-cons-edit]').forEach(b=>b.onclick=()=>{ const [id,cid]=par(b.dataset.consEdit); sheetCobro(id, cid, {volver}); });
+  f.querySelectorAll('[data-cons-ok]').forEach(b=>b.onclick=async()=>{ const [id,cid]=par(b.dataset.consOk); await cobCobrar(id, cid); sheetConsultorio(); });
 }
 /* Ingresos eventuales (v4.0): config.ingresos[].eventual = true. En el mes, current.ingresos[id].fuera = true quiere decir
    «este mes no apareció»: no suma y se ofrece en «Posibles este mes». newMonth los crea afuera. Sin cambio de esquema. */
@@ -3612,7 +3689,8 @@ function viewResumen(t){
   return `${nubeAviso()}${bienvenidaCard()}${debAviso()}${vencAviso()}${cobroAviso()}${cierreAviso()}${presAviso(t)}${recAviso()}${respaldoAviso()}${docsCard()}${sacCard()}<div class="card" style="margin-bottom:16px" id="ingresos-card"><div class="card-h"><div><h2>Ingresos</h2><span class="sub">Cobrado ${money(t.cobrado)} de ${money(t.ingresos)}</span></div></div>
     ${config.ingresos.filter(x=>!ingFuera(x) && !ingOculto(x)).map(ingresoRow).join('')}
     ${(l=>l.length?`<div class="fuera-h" data-key="ing-pos-h"><span>Posibles este mes</span><span>${l.length}</span></div>${l.map(ingresoPosibleRow).join('')}`:'')(config.ingresos.filter(ingFuera))}
-    <button class="arch-link" data-act="recibos" data-key="rec-link">${svg('recibo')}<span>Recibos de sueldo${(config.recibos||[]).length?` <b>${config.recibos.length}</b>`:''}</span></button>
+    <div class="arch-links"><button class="arch-link" data-act="recibos" data-key="rec-link">${svg('recibo')}<span>Recibos de sueldo${(config.recibos||[]).length?` <b>${config.recibos.length}</b>`:''}</span></button>
+    <button class="arch-link" data-act="consultorio" data-key="cons-link">${svg('coins')}<span>Cobros del consultorio${(p=>p?` · <b>falta ${money(p)}</b>`:'')(consData().tot.pend)}</span></button></div>
     ${(p=>p?`<p class="cob-nota" id="cob-nota">Falta cobrar <b>${money(p)}</b> en cobros sueltos. No está en tu «Dinero disponible» hasta que lo cobres.</p>`:'')(cobPendTotal())}
     <div class="card-pie dos"><button class="btn ghost cob-btn" data-act="cobro">Cobro suelto</button><button class="mas-btn" data-act="add-ingreso"><span class="mas-ic" aria-hidden="true">${svg('plus')}</span>Agregar ingreso</button></div>
   </div><div class="card"><div class="card-h"><div><h2>Gastos del mes</h2><span class="sub">${t.nPag} de ${t.nFijos} pagados</span></div></div>${ajusteDicCard()}
@@ -3907,7 +3985,7 @@ function viewHist(){
           ${det? det.map(([k,v])=>`<div class="lg"><i style="background:${cat(k).color}"></i><span>${cat(k).label}</span><b>${money(v)}</b></div>`).join('') : '<div class="amt-sub">Mes guardado con la versión anterior: sin detalle por categoría.</div>'}
           ${h.ahorroReal!=null?`<div class="amt-sub">Proyectado ${money(h.ahorroProyectado)} · real ${money(h.ahorroReal)}${h.notaAhorro?' · '+esc(h.notaAhorro):''}</div>`:''}
           ${Array.isArray(h.monedas)&&h.monedas.length?`<div class="amt-sub">Moneda: ${h.monedas.map(c=>`${esc(monSig(c))} ${fmtCant(c.cantidad)} a ${money(c.cotizacion)}`).join(' · ')}</div>`:''}
-          ${(c=>c && typeof c==='object'?Object.values(c).filter(o=>Array.isArray(o?.l)&&o.l.length).map(o=>`<div class="amt-sub">Cobros de ${esc(o.nombre)}: ${o.l.map(q=>`${q.desc?esc(q.desc)+' ':''}${money(q.monto)}${q.fecha?` (${fechaCorta(q.fecha)})`:''}`).join(' · ')}</div>`).join(''):'')(h.detalle?.cobros)}
+          ${(c=>c && typeof c==='object'?Object.values(c).filter(o=>Array.isArray(o?.l)&&o.l.length).map(o=>`<div class="amt-sub">Cobros de ${esc(o.nombre)}: ${o.l.map(q=>`${q.desc?esc(q.desc)+' ':''}${q.quien?'('+esc(cobQuien(q))+') ':''}${money(q.monto)}${q.fecha?` (${fechaCorta(q.fecha)})`:''}`).join(' · ')}</div>`).join(''):'')(h.detalle?.cobros)}
           ${h.pasa?`<div class="amt-sub">Pasó al mes siguiente: ${money(h.pasa)}</div>`:''}
           <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn danger" data-act="hist-del" data-i="${i}" style="padding:7px 12px;font-size:13px">Eliminar mes</button></div>
         </div>`:''}
@@ -4804,6 +4882,7 @@ const MENU = {
   comprobantes(){ sheetComprobantes(); },
   espacio(){ sheetEspacio(); },
   recibos(){ sheetRecibos(); },
+  consultorio(){ sheetConsultorio(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   analisis(){ sheetAnalisis(); },
@@ -4815,7 +4894,7 @@ const MENU = {
   csv(){
     const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
     const rows=[['Tipo','Ítem','Categoría','Fecha','Estimado','Real','Estado']];
-    config.ingresos.forEach(x=>{const s=current.ingresos[x.id], l=cobrosDe(s); if(l.length){ l.forEach(c=>rows.push(['Ingreso',x.nombre+(c.desc?' · '+c.desc:''),'',c.fecha,'',c.monto,c.pend?'Pendiente':'Cobrado'])); return; } rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
+    config.ingresos.forEach(x=>{const s=current.ingresos[x.id], l=cobrosDe(s); if(l.length){ l.forEach(c=>rows.push(['Ingreso',x.nombre+(c.desc?' · '+c.desc:'')+(c.quien?' · '+cobQuien(c):''),'',c.fecha,'',c.monto,c.pend?'Pendiente':'Cobrado'])); return; } rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
     gastosDelMes().forEach(x=>{const s=current.gastos[x.id]; rows.push(['Gasto fijo',x.nombre,cat(x.categoria).label,x.vence?`día ${x.vence}`:'',x.estimado,s.real,s.pagado?'Pagado':'Pendiente']);});
     current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc,cat(m.categoria).label,m.fecha,'',m.monto,'']));
     download(`${current.mesLabel.replace(/\s+/g,'-')}.csv`, '﻿'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
@@ -4984,6 +5063,7 @@ function sheetMenu(){
     it('comprobantes','clip','Archivo de comprobantes',(n=>n?`${n} guardado${n>1?'s':''}, por servicio, año y mes`:'Fotos y PDF de los pagos, por servicio y mes')(archivoAdj().length))+
     it('espacio','disco','Espacio usado','Cuánto ocupan los datos y archivos; liberar espacio')+
     it('recibos','recibo','Recibos de sueldo',(n=>n?`${n} cargado${n>1?'s':''}, por empleador y mes`:'Un recibo por empleador y mes, con su PDF')((config.recibos||[]).length))+
+    it('consultorio','coins','Cobros del consultorio',(p=>p?`Falta cobrar ${money(p)}`:'Particulares y obras sociales, con lo que falta cobrar')(consData().tot.pend))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
@@ -5116,7 +5196,7 @@ function sheetSimular(){
 function informeHTML(){
   const t=totals(), M=moneyReal, row=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
   const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):(sumaParciales(st)>0?`Parcial: ${M(sumaParciales(st))}`:'Pendiente')]); }).join('');
-  const ings=config.ingresos.filter(x=>!ingOculto(x)).map(x=>{ const st=current.ingresos[x.id], l=cobrosDe(st); if(l.length) return l.map(c=>row([`${esc(x.nombre)}${c.desc?' · '+esc(c.desc):''}${c.fecha?' ('+fechaCorta(c.fecha)+')':''}`, '—', M(c.monto), c.pend?'Falta cobrar':'Cobrado'])).join(''); return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
+  const ings=config.ingresos.filter(x=>!ingOculto(x)).map(x=>{ const st=current.ingresos[x.id], l=cobrosDe(st); if(l.length) return l.map(c=>row([`${esc(x.nombre)}${c.desc?' · '+esc(c.desc):''}${c.quien?' · '+esc(cobQuien(c)):''}${c.fecha?' ('+fechaCorta(c.fecha)+')':''}`, '—', M(c.monto), c.pend?'Falta cobrar':'Cobrado'])).join(''); return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
   const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc), cat(m.categoria).label, M(m.monto)])).join('');
   const cats=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{ const tope=config.presupuestos?.[k]; return row([cat(k).label, M(v), t.gastos?Math.round(v/t.gastos*100)+' %':'—', tope?`${M(tope)} (${Math.round(v/tope*100)} %)`:'—']); }).join('');
   return `<h1>Informe de ${esc(current.mesLabel)}</h1><p class="inf-sub">Control Mensual · generado el ${new Date().toLocaleDateString('es-AR')}</p>
@@ -5241,6 +5321,7 @@ document.addEventListener('click', async e=>{
     case 'sac-elegir': sheetSacElegir(); break;
     case 'comprobantes': sheetComprobantes(); break;
     case 'recibos': sheetRecibos(); break;
+    case 'consultorio': sheetConsultorio(); break;
     case 'rec-aviso-ok': { const fs=recBajasAviso().map(recBajaFirma); if(!fs.length) break;
       ui.recVistos=[...(ui.recVistos||[]), ...fs].slice(-REC_VISTOS_MAX); const vs=ui.recVistos;
       await metaPatch(mt=>{ mt.recVistos=vs; }); render(); toast('Listo, no te lo vuelvo a mostrar', async()=>{ ui.recVistos=(ui.recVistos||[]).filter(f=>!fs.includes(f)); const v2=ui.recVistos; await metaPatch(mt=>{ mt.recVistos=v2; }); render(); }); break; }

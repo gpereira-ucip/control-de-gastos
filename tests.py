@@ -3984,6 +3984,110 @@ def recibo_pct(b):
     check('•••' in r['d'] and '18 %' in r['d'] and '180' not in r['d'], f'con «Ocultar montos» se ve el % pero no el monto {r["d"]!r}')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def consultorio(b):
+    """(v4.17, ítem 45) Cobros del consultorio: particulares y obras sociales, con pendientes. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def seed(cons=True, cobros=None, hist=True):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i2', 'nombre': 'Guardias Dos', 'estimado': 0, 'nota': '', 'eventual': True}]
+        if cons: ii.append({'id': 'i3', 'nombre': 'Consultorio Prueba', 'estimado': 0, 'nota': '', 'eventual': True})
+        l = cobros if cobros is not None else [
+            {'id': 'c1', 'desc': 'Consulta Pérez', 'monto': 30000, 'fecha': '2026-11-05', 'quien': 'part'},
+            {'id': 'c2', 'desc': 'Prestaciones septiembre', 'monto': 120000, 'fecha': '2026-10-10', 'pend': True, 'quien': 'os', 'os': 'OSDE'},
+            {'id': 'c3', 'desc': 'Prestaciones octubre', 'monto': 80000, 'fecha': '2026-11-12', 'pend': True, 'quien': 'os', 'os': 'Swiss Medical'},
+            {'id': 'c4', 'desc': 'Liquidación agosto', 'monto': 50000, 'fecha': '2026-11-15', 'quien': 'os', 'os': 'osde'},
+            {'id': 'c5', 'desc': 'Charla', 'monto': 10000, 'fecha': '2026-11-02'}]
+        ci = {'i1': {'real': '', 'cobrado': False}, 'i2': {'real': '', 'cobrado': False, 'fuera': True}}
+        if cons: ci['i3'] = {'real': 90000, 'cobrado': False, 'cobros': l} if l else {'real': '', 'cobrado': False, 'fuera': True}
+        hh = [{'mesLabel': 'Octubre 2026', 'ingresos': 1200000, 'gastos': 400000, 'ahorro': 800000, 'guardado': '2026-11-01T10:00:00.000Z',
+               'detalle': {'porCat': {}, 'reales': {}, 'cobros': {'i3': {'nombre': 'Consultorio Prueba', 'l': [{'id': 'h1', 'desc': '', 'monto': 40000, 'fecha': '2026-10-03', 'quien': 'part'}, {'id': 'h2', 'desc': '', 'monto': 60000, 'fecha': '2026-10-20', 'quien': 'os', 'os': 'OSDE'}, {'id': 'h3', 'desc': 'sin quien', 'monto': 5000, 'fecha': '2026-10-21'}]}}}},
+              {'mesLabel': 'Septiembre 2026', 'ingresos': 1000000, 'gastos': 400000, 'ahorro': 600000, 'guardado': '2026-10-01T10:00:00.000Z', 'detalle': {'porCat': {}, 'reales': {}}}] if hist else []
+        return {'config': {'ingresos': ii, 'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': ci, 'movimientos': []},
+                'history': hh, 'meta': {'schemaVersion': 5, 'appVersion': '4.16', 'vistoNovedades': ['4.16'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Cobros del consultorio (v4.17): limpieza, datos anteriores y cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    lim = page.evaluate("""(()=>{ const f=c=>{ const s={real:'',cobros:[{id:'a',monto:5,fecha:'2026-11-01',...c}]}; limpiarCobros(s); return s.cobros[0]; };
+        return [f({quien:'part',os:'X'}), f({quien:'os',os:'  OSDE  '}), f({quien:'os',os:''}), f({quien:'os',os:7}), f({quien:'otro'}), f({quien:'os',os:'x'.repeat(60)}).os.length, f({})]; })()""")
+    check(lim[0] == {'id': 'a', 'desc': '', 'monto': 5, 'fecha': '2026-11-01', 'quien': 'part'} and lim[1].get('os') == 'OSDE' and lim[2] == lim[3] == {'id': 'a', 'desc': '', 'monto': 5, 'fecha': '2026-11-01', 'quien': 'os'}
+          and 'quien' not in lim[4] and lim[5] == 40 and lim[6] == {'id': 'a', 'desc': '', 'monto': 5, 'fecha': '2026-11-01'}, f'limpieza {lim}')
+    d = page.evaluate('consData()')
+    check(d['tot'] == {'part': 30000, 'os': 50000, 'pend': 200000}, f"totales {d['tot']}")
+    check([g['nombre'] for g in d['grupos']] == ['Particular', 'OSDE', 'Swiss Medical'] and d['grupos'][1]['n'] == 2, f"grupos: OSDE y osde son la misma {[(g['nombre'], g['n']) for g in d['grupos']]}")
+    check(d['ant'] == [{'mes': 'Octubre 2026', 'part': 40000, 'os': 60000}], f"meses anteriores {d['ant']}")
+    check(page.evaluate('osNombres()') == ['OSDE', 'Swiss Medical'], 'nombres de obras sociales sin repetir')
+    check(page.evaluate('totals().ingresos') == 1090000, f"lo pendiente no suma {page.evaluate('totals().ingresos')}")
+    cc = page.evaluate('cobParaCerrar()')
+    check([c.get('os') for c in cc['pend'][0]['l']] == ['OSDE', 'Swiss Medical'] and cc['hist']['i3']['l'][0]['quien'] == 'part', 'al cerrar, lo pendiente pasa con su obra social')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(cons=False, hist=False), fecha=F)
+    antes = get(page, 'current')
+    page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet .cons-vacio')
+    check('$ 0' in txt(page, '#cons-tot') and page.locator('.sheet .cons-h').count() == 0, 'datos de antes (sin obras sociales): estado vacío')
+    page.click('.sheet button:has-text("Anotar cobro")'); page.wait_for_selector('.sheet [name=monto]')
+    check(page.input_value('.sheet [name=fuente]') == 'nuevo' and page.input_value('.sheet [name=nuevo]') == 'Consultorio' and page.input_value('.sheet [name=quien]') == 'part', 'sin ingreso del consultorio, propone crearlo como particular')
+    page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check(get(page, 'current') == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, h, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'dark')]:
+        label = f'consultorio {w} {theme}'
+        print(f'\n== Cobros del consultorio (v4.17) {label}')
+        ctx, page, errs = new_page(b, w, h, theme=theme, seed=seed(), fecha=F)
+        i3 = lambda: get(page, 'current')['ingresos']['i3']
+        lk = txt(page, '#app [data-act=consultorio]'); check('Cobros del consultorio' in lk and 'falta $ 200.000' in lk, f'{label}: enlace en Ingresos «{lk}»')
+        no_hscroll(page, w, label); page.locator('#ingresos-card').screenshot(path=str(SHOTS / f'v417-ing-{w}-{theme}.png'))
+        page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet #cons-tot')
+        t = txt(page, '#cons-tot'); check('$ 30.000' in t and '$ 50.000' in t and '$ 200.000' in t, f'{label}: totales «{t}»')
+        osde = txt(page, '.sheet [data-cons-g="os:osde"]')
+        check('falta $ 120.000' in osde and 'hace 41 días' in osde and 'Hace más de un mes' in osde, f'{label}: pendiente de OSDE con días «{osde}»')
+        sw = txt(page, '.sheet [data-cons-g="os:swiss medical"]'); check('hace 8 días' in sw and 'Falta cobrar' in sw, f'{label}: Swiss Medical «{sw}»')
+        check(page.locator('.sheet [data-cons-g="part"]').count() == 0, f'{label}: sin pendientes de particulares no hay grupo')
+        r = txt(page, '.sheet [data-cons-r="os:osde"]'); check('2 cobros' in r and '$ 50.000' in r and '$ 120.000' in r, f'{label}: tabla «{r}»')
+        an = txt(page, '.sheet'); check('Octubre 2026' in an and '$ 40.000' in an and '$ 60.000' in an and 'Septiembre 2026' not in an and 'Charla' not in an, f'{label}: meses anteriores y sin los cobros que no son del consultorio')
+        page.wait_for_timeout(400); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v417-cons-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet .cons-cob summary'); page.wait_for_timeout(150); check('Consulta Pérez' in txt(page, '.sheet .cons-cob') and 'Particular' in txt(page, '.sheet .cons-cob'), f'{label}: ver lo cobrado')
+        page.evaluate('PRIV.on=true'); page.click('.sheet button:has-text("Listo")'); page.wait_for_timeout(200); page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet #cons-tot')
+        check('120.000' not in txt(page, '.sheet') and '•••' in txt(page, '#cons-tot'), f'{label}: respeta «Ocultar montos»'); page.evaluate('PRIV.on=false'); page.click('.sheet button:has-text("Listo")'); page.wait_for_timeout(200)
+        page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet #cons-tot')
+        # Ya lo cobré + Deshacer
+        page.click('.sheet [data-cons-ok="i3|c2"]'); page.wait_for_timeout(350)
+        check('fc' in i3()['cobros'][1] and 'pend' not in i3()['cobros'][1] and page.evaluate('totals().ingresos') == 1210000 and page.locator('.sheet [data-cons-g="os:osde"]').count() == 0 and '$ 170.000' in txt(page, '#cons-tot'), f'{label}: «Ya lo cobré» y la hoja se actualiza')
+        page.click('#toast-undo'); page.wait_for_timeout(300); check(i3()['cobros'][1].get('pend') is True and page.evaluate('totals().ingresos') == 1090000, f'{label}: Deshacer')
+        page.click('.sheet button:has-text("Listo")'); page.wait_for_timeout(200); page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet #cons-tot')
+        # Anotar desde el consultorio: elige el ingreso, pide la obra social, agrupa sin importar mayúsculas
+        page.click('.sheet button:has-text("Anotar cobro")'); page.wait_for_selector('.sheet [name=monto]')
+        check(page.input_value('.sheet [name=fuente]') == 'i3' and page.input_value('.sheet [name=quien]') == 'part' and not page.is_visible('.sheet [name=os]'), f'{label}: elige «Consultorio Prueba» y particular')
+        check(page.evaluate("[...document.querySelectorAll('#cob-os-sugs option')].map(o=>o.value)") == ['OSDE', 'Swiss Medical'], f'{label}: sugiere las obras sociales usadas')
+        page.select_option('.sheet [name=quien]', 'os'); page.wait_for_timeout(100); check(page.is_visible('.sheet [name=os]'), f'{label}: con obra social aparece el nombre')
+        page.fill('.sheet [name=monto]', '45.000'); page.fill('.sheet [name=desc]', 'Prestaciones noviembre'); page.check('.sheet [name=estado][value=pend]'); page.click('.sheet [type=submit]')
+        check('Escribí cuál obra social' in txt(page, '.sheet'), f'{label}: pide la obra social')
+        page.fill('.sheet [name=os]', 'osde'); page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en el alta {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v417-alta-{w}-{theme}.png'))
+        page.click('.sheet [type=submit]'); page.wait_for_selector('.sheet #cons-tot'); page.wait_for_timeout(250)
+        nuevo = i3()['cobros'][-1]; check(nuevo['quien'] == 'os' and nuevo['os'] == 'osde' and nuevo['pend'] is True and nuevo['monto'] == 45000, f'{label}: guardado {nuevo}')
+        check('falta $ 165.000' in txt(page, '.sheet [data-cons-g="os:osde"]') and '$ 245.000' in txt(page, '#cons-tot'), f'{label}: vuelve a la hoja y suma en OSDE')
+        page.click('#toast-undo'); page.wait_for_timeout(300); check(len(i3()['cobros']) == 5, f'{label}: Deshacer el alta')
+        page.click('.sheet button:has-text("Listo")'); page.wait_for_timeout(200); page.click('#app [data-act=consultorio]'); page.wait_for_selector('.sheet #cons-tot')
+        # cambiar desde la hoja: de obra social a particular
+        page.click('.sheet [data-cons-edit="i3|c3"]'); page.wait_for_selector('.sheet [name=quien]')
+        check(page.input_value('.sheet [name=quien]') == 'os' and page.input_value('.sheet [name=os]') == 'Swiss Medical', f'{label}: el cambio trae quién paga')
+        page.select_option('.sheet [name=quien]', 'part'); page.click('.sheet [type=submit]'); page.wait_for_selector('.sheet #cons-tot'); page.wait_for_timeout(250)
+        c3 = i3()['cobros'][2]; check(c3.get('quien') == 'part' and 'os' not in c3 and page.locator('.sheet [data-cons-g="part"]').count() == 1, f'{label}: pasa a particular {c3}')
+        page.keyboard.press('Escape'); page.wait_for_timeout(6300)
+        # lista del ingreso, CSV, informe, menú, recarga
+        page.click('#app .row-main[data-id=i3]'); page.wait_for_selector('.sheet .cob-l')
+        check(page.locator('.sheet .tag.cob-q').count() == 4 and 'OSDE' in txt(page, '.sheet'), f'{label}: la lista del ingreso muestra quién paga')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        csv = page.evaluate("(()=>{ let r=''; const d=download; download=(n,t)=>{ r=t; }; MENU.csv(); download=d; return r; })()")
+        check('"Consultorio Prueba · Prestaciones septiembre · OSDE";"";"2026-10-10";"";"120000";"Pendiente"' in csv and '"Consultorio Prueba · Charla";' in csv, f'{label}: CSV')
+        check('Prestaciones septiembre · OSDE' in page.evaluate('informeHTML()'), f'{label}: informe')
+        page.evaluate("MENU.consultorio()"); page.wait_for_selector('.sheet #cons-tot'); page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        page.reload(); page.wait_for_selector('.hero'); check(page.evaluate('consData().tot.pend') == 200000 and get(page, 'meta')['schemaVersion'] == 5, f'{label}: recarga')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4003,7 +4107,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
