@@ -4088,6 +4088,76 @@ def consultorio(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def ambitos(b):
+    """(v4.18, ítem 46, primera parte) Hogar y consultorio: dos resúmenes que suman el mes completo. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, c): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def seed(cons=True):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i2', 'nombre': 'Guardias Dos', 'estimado': 0, 'nota': '', 'eventual': True}]
+        gs = [g('g1', 'Alquiler', 400000, 'hogar'), g('g2', 'Luz', 50000, 'servicios')]
+        ci = {'i1': {'real': '', 'cobrado': True},
+              'i2': {'real': 0, 'cobrado': False, 'cobros': [{'id': 'c1', 'desc': 'Guardia', 'monto': 100000, 'fecha': '2026-11-03'},
+                                                              {'id': 'c2', 'desc': 'Consulta', 'monto': 25000, 'fecha': '2026-11-04', 'quien': 'part'},
+                                                              {'id': 'c3', 'desc': 'OS', 'monto': 70000, 'fecha': '2026-11-05', 'quien': 'os', 'os': 'OSDE', 'pend': True}]}}
+        cg = {'g1': {'real': '', 'pagado': True}, 'g2': {'real': 61000, 'pagado': False}}
+        mv = [{'id': 'm1', 'desc': 'Súper', 'monto': 35000, 'categoria': 'comida', 'fecha': '2026-11-05', 'ts': 1}]
+        if cons:
+            ii.append({'id': 'i3', 'nombre': 'Consultorio Prueba', 'estimado': 300000, 'nota': ''})
+            ci['i3'] = {'real': 280000, 'cobrado': True}
+            gs.append(g('g3', 'Alquiler de Consultorio', 150000, 'consultorio')); cg['g3'] = {'real': '', 'pagado': False}
+            mv.append({'id': 'm2', 'desc': 'Guantes', 'monto': 12000, 'categoria': 'consultorio', 'fecha': '2026-11-06', 'ts': 2})
+        return {'config': {'ingresos': ii, 'gastos': gs, 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': cg, 'ingresos': ci, 'movimientos': mv},
+                'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.17', 'vistoNovedades': ['4.17'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Hogar y consultorio (v4.18): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    d = page.evaluate('ambData()'); t = page.evaluate('totals()')
+    h, c = d['hogar'], d['cons']
+    check(c['ing'] == 305000 and h['ing'] == 1100000, f"ingresos: consultorio = ingreso «Consultorio…» + cobro particular; hogar = el resto {c['ing']} {h['ing']}")
+    check(c['pendCobro'] == 70000, f"lo que falta cobrar de la OS no suma y se muestra aparte {c['pendCobro']}")
+    check(c['fijos'] == 150000 and c['variables'] == 12000 and c['falta'] == 150000 and c['res'] == 143000, f"consultorio: fijos, variables, falta pagar y resultado {c}")
+    check(h['fijos'] == 461000 and h['variables'] == 35000 and h['falta'] == 61000 and h['res'] == 604000, f"hogar {h}")
+    check(round(h['ing'] + c['ing'], 2) == t['ingresos'] and round(h['gastos'] + c['gastos'], 2) == t['gastos'], 'los dos suman exactamente el mes completo')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Hogar y consultorio (v4.18): datos de antes, sin nada del consultorio')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(cons=False), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current')}
+    page.evaluate('MENU.ambitos()'); page.wait_for_selector('.sheet #amb-cons')
+    check('Ningún gasto tiene la categoría «Consultorio»' in txt(page, '#amb-cons') and '$ 25.000' in txt(page, '#amb-cons'), 'sin gastos del consultorio: pista y solo el cobro particular')
+    page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current')} == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'ambitos {w} {theme}'
+        print(f'\n== Hogar y consultorio (v4.18) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=ambitos]')
+        m = txt(page, '.sheet [data-run=ambitos]'); check('Hogar y consultorio' in m and 'hogar $ 604.000' in m and 'consultorio $ 143.000' in m, f'{label}: ítem del menú ⋮ «{m}»')
+        page.click('.sheet [data-run=ambitos]')
+        page.wait_for_selector('.sheet #amb-hogar')
+        hg, cs = txt(page, '#amb-hogar'), txt(page, '#amb-cons')
+        check('$ 604.000' in hg and '$ 1.100.000' in hg and '$ 61.000' in hg, f'{label}: hogar «{hg[:120]}»')
+        check('$ 143.000' in cs and '$ 305.000' in cs and '$ 70.000' in cs and 'Falta cobrar' in cs, f'{label}: consultorio «{cs[:140]}»')
+        check('$ 1.405.000' in txt(page, '.sheet .sheet-note'), f'{label}: la nota dice el total del mes')
+        page.click('#amb-cons .amb-det summary'); page.wait_for_timeout(150)
+        det = txt(page, '#amb-cons .amb-det'); check('Alquiler de Consultorio' in det and 'Guardias Dos · cobros del consultorio' in det and '1 movimiento' in det and 'Súper' not in det, f'{label}: qué entra «{det}»')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v418-amb-{w}-{theme}.png'), full_page=True)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.ambitos()'); page.wait_for_selector('.sheet #amb-hogar')
+        check('604.000' not in txt(page, '.sheet') and '•••' in txt(page, '#amb-hogar'), f'{label}: respeta «Ocultar montos»'); page.evaluate('PRIV.on=false')
+        page.click('.sheet button:has-text("Cobros del consultorio")'); page.wait_for_selector('.sheet #cons-tot'); check(True, f'{label}: lleva a «Cobros del consultorio»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('MENU.analisis()'); page.wait_for_selector('.sheet #amb-card')
+        ac = txt(page, '#amb-card'); check('$ 604.000' in ac and '$ 143.000' in ac, f'{label}: tarjeta en «Análisis del mes» «{ac}»')
+        page.click('#amb-card [data-act=ambitos]'); page.wait_for_selector('.sheet #amb-hogar'); check(True, f'{label}: «Ver detalle» abre la hoja')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.reload(); page.wait_for_selector('.hero'); check(page.evaluate('ambData().cons.res') == 143000, f'{label}: recarga')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4107,7 +4177,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
