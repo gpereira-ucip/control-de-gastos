@@ -540,6 +540,16 @@ details.mas>.fields{padding:2px 12px 14px}
 .amb-det ul{list-style:none;margin:6px 0 0;padding:0}.amb-det li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;border-bottom:1px dashed var(--border)}
 .amb-det li span{min-width:0;overflow-wrap:anywhere}.amb-det li small{color:var(--muted)}.amb-det li b{white-space:nowrap;font-variant-numeric:tabular-nums}
 .amb-como{margin-top:12px}.amb-como p{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+.amb-mes{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;font-weight:700}
+.cr-mp{font-size:13.5px;margin:10px 0 0;color:var(--muted)}.cr-mp b{color:var(--text)}.cr-mp i{font-style:normal;white-space:nowrap}
+.cr-l{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--border)}
+.cr-f{padding:10px 0;border-bottom:1px solid var(--border)}.cr-act{background:var(--surface-2);border-radius:10px;padding:10px;border-bottom:0;margin-bottom:4px}
+.cr-t{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.cr-t span{min-width:0;overflow-wrap:anywhere}.cr-t small{color:var(--muted);font-size:12px;font-weight:600}
+.cr-t>b{font-variant-numeric:tabular-nums;white-space:nowrap}.cr-t>b.pos{color:var(--pos)}.cr-t>b.neg,#cr-tot b.neg{color:var(--neg)}#cr-tot b.pos{color:var(--pos)}
+.cr-bar{display:block;height:8px;border-radius:5px;background:var(--surface-2);margin:7px 0 6px;overflow:hidden}.cr-act .cr-bar{background:var(--surface)}
+.cr-bar i{display:block;height:100%;border-radius:5px;background:var(--primary)}.cr-bar i.neg{background:var(--neg)}
+.cr-d{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cr-nota{font-size:12.5px;color:var(--muted);margin:10px 0 0;line-height:1.45}
 .amb-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px}.amb-mini div{padding:9px 10px;border-radius:11px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px;min-width:0}
 .amb-mini span{font-size:12px;color:var(--muted)}.amb-mini b{font-size:15px;overflow-wrap:anywhere}
 .cons-r span{min-width:0;overflow-wrap:anywhere}.cons-r span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.cons-r small{color:var(--muted);font-size:12px;white-space:nowrap}
@@ -769,8 +779,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.18';
+const VERSION = '4.19';
 const CHANGELOG = [
+  {v:'4.19', fecha:'22 dic 2026', items:[
+    'Resultado del consultorio mes a mes: en el menú ⋮ (y desde «Hogar y consultorio») ves, mes por mes, cuánto entró, cuánto se gastó y cuánto quedó en el consultorio, con una barra para comparar.',
+    'Arriba, el resultado de este mes, el promedio de los meses cerrados y en cuántos hubo ganancia; abajo, el mejor y el peor mes.',
+    'Desde ahora, al cerrar cada mes queda guardado el resultado del hogar y del consultorio. Los meses cerrados antes figuran como «aprox.»: solo se sabe lo de la categoría «Consultorio» y los cobros con «¿Quién paga?».'
+  ]},
   {v:'4.18', fecha:'21 dic 2026', items:[
     'Hogar y consultorio: en el menú ⋮ (y en «Análisis del mes») ves el mes separado en dos, cada uno con su propio resumen: ingresos, gastos fijos, gastos variables, lo que falta pagar y el resultado.',
     'Cuenta como consultorio: los gastos con categoría «Consultorio», los ingresos que dicen «consultorio» en el nombre y los cobros con «¿Quién paga?» (particular u obra social). Todo lo demás es del hogar, y los dos suman tu mes completo.',
@@ -3360,9 +3375,48 @@ function sheetAmbitos(){
   const d=ambData(), t=totals();
   openSheet({title:'Hogar y consultorio', body:`<p class="sheet-note">${esc(current.mesLabel)}, separado en dos. Sumados dan tu mes completo: ingresos ${money(t.ingresos)}, gastos ${money(t.gastos)}.</p>
     <div class="amb-g">${ambCol('hogar',d.hogar)}${ambCol('cons',d.cons)}</div>
+    <button type="button" class="link amb-mes" data-amb-mes>Ver el consultorio mes a mes</button>
     <details class="amb-como"><summary>¿Qué cuenta como consultorio?</summary><p>Los gastos fijos y los movimientos con la categoría «Consultorio», los ingresos que dicen «consultorio» en el nombre y, en los demás ingresos, los cobros sueltos en los que elegiste «Particular» u «Obra social». Lo que falta cobrar todavía no suma. Todo lo demás es del hogar.</p></details>`,
     actions:[{label:'Cobros del consultorio',cls:'ghost',fn:()=>{ sheetConsultorio(); return false; }},{label:'Listo',primary:true,fn:()=>{}}]});
-  const f=sheetActual?.form; if(f) f.dataset.amb='1';
+  const f=sheetActual?.form; if(f){ f.dataset.amb='1'; const b=f.querySelector('[data-amb-mes]'); if(b) b.onclick=e=>{ e.preventDefault(); sheetConsRes(); }; }
+}
+/* ---------- Resultado del consultorio mes a mes (v4.19, ítem 47) ----------
+   Solo lee (sin cambio de esquema). Mes en curso: ambData(). Meses cerrados desde la v4.19: hist[].detalle.amb = {hogar, cons}
+   con {ing, fijos, variables} (se guarda al cerrar). Meses cerrados antes: gastos = detalle.porCat.consultorio e ingresos =
+   cobros con «¿Quién paga?» ya cobrados (detalle.cobros); los ingresos «Consultorio…» enteros no quedaban guardados por mes,
+   así que esos meses llevan aprox: true. Se saltean los meses cerrados sin nada del consultorio. */
+const CONSRES_MAX = 12;
+const ambGuardar = d => Object.fromEntries(['hogar','cons'].map(k=>[k, {ing:d[k].ing, fijos:d[k].fijos, variables:d[k].variables}]));
+function ambHist(a){ const n=k=>r2(Number(a?.[k])||0), ing=n('ing'), gastos=r2(n('fijos')+n('variables')); return {ing, gastos, res:r2(ing-gastos)}; }
+function consResMeses(){
+  const c=ambData().cons, out=[{mes:current.mesLabel, ing:c.ing, gastos:c.gastos, res:c.res, actual:true, aprox:false}];
+  for(const h of (hist||[])){ if(out.length>CONSRES_MAX) break; const d=h?.detalle;
+    if(d?.amb?.cons && typeof d.amb.cons==='object'){ const a=ambHist(d.amb.cons); if(a.ing || a.gastos) out.push({mes:h.mesLabel, ...a, aprox:false}); continue; }
+    const gastos=r2(Number(d?.porCat?.consultorio)||0); let ing=0;
+    Object.values(d?.cobros||{}).forEach(o=>(Array.isArray(o?.l)?o.l:[]).forEach(k=>{ if((k?.quien==='part' || k?.quien==='os') && !k.pend && Number(k.monto)>0) ing+=Number(k.monto); }));
+    ing=r2(ing); if(!ing && !gastos) continue;
+    out.push({mes:h.mesLabel, ing, gastos, res:r2(ing-gastos), aprox:true}); }
+  return out;
+}
+function consResStats(l){
+  const cer=l.filter(o=>!o.actual);
+  return {cer, prom: cer.length ? r2(cer.reduce((a,o)=>a+o.res,0)/cer.length) : null, gan: cer.filter(o=>o.res>0).length,
+    mejor: cer.length>1 ? cer.reduce((a,o)=>o.res>a.res?o:a) : null, peor: cer.length>1 ? cer.reduce((a,o)=>o.res<a.res?o:a) : null};
+}
+function sheetConsRes(){
+  const l=consResMeses(), st=consResStats(l), act=l[0], max=Math.max(1,...l.map(o=>Math.abs(o.res)));
+  const cls=n=>n<0?'neg':'pos';
+  const barra=o=>PRIV.on?'':`<span class="cr-bar" aria-hidden="true"><i class="${cls(o.res)}" style="width:${Math.max(2,Math.round(Math.abs(o.res)/max*100))}%"></i></span>`;
+  const fila=o=>`<li class="cr-f${o.actual?' cr-act':''}" data-cr-mes="${esc(o.mes)}"><div class="cr-t"><span><b>${esc(o.mes)}</b>${o.actual?' <small>en curso</small>':''}${o.aprox?' <small class="cr-aprox">aprox.</small>':''}</span><b class="${cls(o.res)}">${conSigno(o.res)}</b></div>${barra(o)}<div class="cr-d"><span>Ingresos ${money(o.ing)}</span><span>Gastos ${money(o.gastos)}</span></div></li>`;
+  const vacio = !st.cer.length ? `<div class="empty cr-vacio"><b>Todavía no hay meses cerrados con datos del consultorio</b>Cada vez que cerrás un mes, su resultado queda guardado acá para comparar. Lo del consultorio son los gastos con categoría «Consultorio», los ingresos que dicen «consultorio» y los cobros con «¿Quién paga?».</div>` : '';
+  openSheet({title:'Resultado del consultorio', body:`<p class="sheet-note">Ingresos menos gastos del consultorio, mes por mes (hasta ${CONSRES_MAX} meses cerrados). Lo que falta cobrar no suma hasta que lo cobres.</p>
+    <div class="parc-res" id="cr-tot"><div><span>Este mes</span><b class="${cls(act.res)}">${conSigno(act.res)}</b></div><div><span>Promedio por mes</span><b>${st.prom==null?'—':conSigno(st.prom)}</b></div><div><span>Con ganancia</span><b>${st.cer.length?`${st.gan} de ${st.cer.length}`:'—'}</b></div></div>
+    ${st.mejor && st.peor && st.mejor!==st.peor?`<p class="cr-mp" id="cr-mp">Mejor mes: <b>${esc(st.mejor.mes)}</b> <i>(${conSigno(st.mejor.res)})</i> · Peor mes: <b>${esc(st.peor.mes)}</b> <i>(${conSigno(st.peor.res)})</i></p>`:''}
+    ${vacio}
+    <ul class="cr-l" aria-label="Resultado del consultorio por mes">${l.map(fila).join('')}</ul>
+    ${l.some(o=>o.aprox)?`<p class="cr-nota">«aprox.»: mes cerrado con una versión anterior de la app. Solo se sabe lo de la categoría «Consultorio» y los cobros con «¿Quién paga?»; los ingresos que dicen «consultorio» en el nombre no quedaron guardados ese mes.</p>`:''}`,
+    actions:[{label:'Hogar y consultorio',cls:'ghost',fn:()=>{ sheetAmbitos(); return false; }},{label:'Listo',primary:true,fn:()=>{}}]});
+  const f=sheetActual?.form; if(f) f.dataset.consres='1';
 }
 function ambCard(){
   const d=ambData();
@@ -4055,6 +4109,7 @@ function viewHist(){
           ${h.ahorroReal!=null?`<div class="amt-sub">Proyectado ${money(h.ahorroProyectado)} · real ${money(h.ahorroReal)}${h.notaAhorro?' · '+esc(h.notaAhorro):''}</div>`:''}
           ${Array.isArray(h.monedas)&&h.monedas.length?`<div class="amt-sub">Moneda: ${h.monedas.map(c=>`${esc(monSig(c))} ${fmtCant(c.cantidad)} a ${money(c.cotizacion)}`).join(' · ')}</div>`:''}
           ${(c=>c && typeof c==='object'?Object.values(c).filter(o=>Array.isArray(o?.l)&&o.l.length).map(o=>`<div class="amt-sub">Cobros de ${esc(o.nombre)}: ${o.l.map(q=>`${q.desc?esc(q.desc)+' ':''}${q.quien?'('+esc(cobQuien(q))+') ':''}${money(q.monto)}${q.fecha?` (${fechaCorta(q.fecha)})`:''}`).join(' · ')}</div>`).join(''):'')(h.detalle?.cobros)}
+          ${(a=>a?.cons && typeof a.cons==='object' && (Number(a.cons.ing)||Number(a.cons.fijos)||Number(a.cons.variables))?(r=>`<div class="amt-sub cr-hist">Consultorio: ingresos ${money(r.ing)} · gastos ${money(r.gastos)} · resultado ${conSigno(r.res)}</div>`)(ambHist(a.cons)):'')(h.detalle?.amb)}
           ${h.pasa?`<div class="amt-sub">Pasó al mes siguiente: ${money(h.pasa)}</div>`:''}
           <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn danger" data-act="hist-del" data-i="${i}" style="padding:7px 12px;font-size:13px">Eliminar mes</button></div>
         </div>`:''}
@@ -4719,12 +4774,12 @@ function sheetCerrar(){
     actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Cerrar mes',primary:true,fn:async(form,fd)=>{
       const r=leerConSigno(fd.get('real')); if(!validarForm(form, r.error?{real:r.error}:{})) return false;
       if(r.n!==''){ current.ahorro ||= {real:'',nota:'',monedas:[]}; current.ahorro.real=r.n; } else if(current.ahorro) current.ahorro.real='';
-      const t2=totals(), pasa=pasaDe(t2), pasar=fd.get('pasar')==='on', ah=current.ahorro, mon=monedasDe(current);
+      const t2=totals(), pasa=pasaDe(t2), pasar=fd.get('pasar')==='on', ah=current.ahorro, mon=monedasDe(current), ambC=ambData();
       hist.unshift({mesLabel:current.mesLabel, ingresos:t.ingresos, gastos:t.gastos, ahorro:t2.ahorroFinal, guardado:new Date().toISOString(),
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(), facturas:factDelMes(), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}),
+          adjuntos:adjDelMes(), facturas:factDelMes(), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; cob.pend.forEach(o=>{ current.ingresos[o.id]={real:'',cobrado:false,cobros:o.l}; cobFin(o.id); }); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
@@ -4953,6 +5008,7 @@ const MENU = {
   recibos(){ sheetRecibos(); },
   consultorio(){ sheetConsultorio(); },
   ambitos(){ sheetAmbitos(); },
+  consres(){ sheetConsRes(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   analisis(){ sheetAnalisis(); },
@@ -5135,6 +5191,7 @@ function sheetMenu(){
     it('recibos','recibo','Recibos de sueldo',(n=>n?`${n} cargado${n>1?'s':''}, por empleador y mes`:'Un recibo por empleador y mes, con su PDF')((config.recibos||[]).length))+
     it('consultorio','coins','Cobros del consultorio',(p=>p?`Falta cobrar ${money(p)}`:'Particulares y obras sociales, con lo que falta cobrar')(consData().tot.pend))+
     it('ambitos','casa','Hogar y consultorio',(d=>`Resultado: hogar ${conSigno(d.hogar.res)} · consultorio ${conSigno(d.cons.res)}`)(ambData()))+
+    it('consres','cruz','Resultado del consultorio',(l=>{ const s=consResStats(l); return `Este mes ${conSigno(l[0].res)}`+(s.prom!=null?` · promedio ${conSigno(s.prom)}`:' · mes a mes'); })(consResMeses()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+

@@ -8,6 +8,8 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.19) resultado del consultorio mes a mes (`consres`): cálculo con meses nuevos (detalle.amb) y viejos (aprox.), promedio, mejor
+    y peor, vacío, cierre que guarda detalle.amb, Historial, recarga, menú, ida y vuelta, ocultar montos; 390/1280 claro/oscuro
   - (v4.14) cobros sueltos (`cobros`): limpieza, alta con ingreso nuevo, lo ya anotado se conserva, pendiente que no suma, «Ya lo cobré»,
     cambiar, quitar, Deshacer, recarga, historial, CSV, informe, cierre con pendientes que pasan al mes nuevo
   - (v4.12) leer facturas en PDF (`lectura`): lector propio (flate, object streams, ToUnicode, ASCII85), etiquetas, clave, escaneado,
@@ -4158,6 +4160,87 @@ def ambitos(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def consres(b):
+    """(v4.19, ítem 47) Resultado del consultorio mes a mes. Sin cambio de esquema; al cerrar queda hist[].detalle.amb."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, c): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def seed(hist=True):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i3', 'nombre': 'Consultorio Prueba', 'estimado': 300000, 'nota': ''}]
+        gs = [g('g1', 'Alquiler', 400000, 'hogar'), g('g3', 'Alquiler de Consultorio', 150000, 'consultorio')]
+        ci = {'i1': {'real': '', 'cobrado': True}, 'i3': {'real': 280000, 'cobrado': True}}
+        cg = {'g1': {'real': '', 'pagado': True}, 'g3': {'real': '', 'pagado': False}}
+        mv = [{'id': 'm2', 'desc': 'Guantes', 'monto': 12000, 'categoria': 'consultorio', 'fecha': '2026-11-06', 'ts': 2}]
+        hs = []
+        if hist:
+            hs = [  # más nuevo primero
+                {'mesLabel': 'Octubre 2026', 'ingresos': 1250000, 'gastos': 600000, 'ahorro': 650000, 'guardado': '2026-11-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000, 'consultorio': 200000}, 'amb': {'hogar': {'ing': 1000000, 'fijos': 400000, 'variables': 0}, 'cons': {'ing': 250000, 'fijos': 150000, 'variables': 50000}}}},
+                {'mesLabel': 'Septiembre 2026', 'ingresos': 1000000, 'gastos': 400000, 'ahorro': 600000, 'guardado': '2026-10-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000}, 'amb': {'hogar': {'ing': 1000000, 'fijos': 400000, 'variables': 0}, 'cons': {'ing': 0, 'fijos': 0, 'variables': 0}}}},
+                {'mesLabel': 'Agosto 2026', 'ingresos': 1100000, 'gastos': 580000, 'ahorro': 520000, 'guardado': '2026-09-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000, 'consultorio': 180000},
+                             'cobros': {'i2': {'nombre': 'Guardias', 'l': [{'id': 'c1', 'monto': 60000, 'quien': 'part'}, {'id': 'c2', 'monto': 40000, 'quien': 'os', 'os': 'OSDE'}, {'id': 'c3', 'monto': 90000}]}}}},
+                {'mesLabel': 'Julio 2026', 'ingresos': 900000, 'gastos': 300000, 'ahorro': 600000, 'guardado': '2026-08-01T10:00:00Z'},
+            ]
+        return {'config': {'ingresos': ii, 'gastos': gs, 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': cg, 'ingresos': ci, 'movimientos': mv},
+                'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.18', 'vistoNovedades': ['4.18'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Resultado del consultorio (v4.19): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+    l = page.evaluate('consResMeses()')
+    check([o['mes'] for o in l] == ['Noviembre 2026', 'Octubre 2026', 'Agosto 2026'], f"meses: en curso, cerrados con datos; sin los vacíos ni los viejos sin detalle {[o['mes'] for o in l]}")
+    check(l[0]['res'] == 118000 and l[0]['actual'] and l[0]['ing'] == 280000 and l[0]['gastos'] == 162000, f'mes en curso = ambData().cons {l[0]}')
+    check(l[1] == {'mes': 'Octubre 2026', 'ing': 250000, 'gastos': 200000, 'res': 50000, 'aprox': False}, f'mes con detalle.amb {l[1]}')
+    check(l[2]['ing'] == 100000 and l[2]['gastos'] == 180000 and l[2]['res'] == -80000 and l[2]['aprox'], f'mes viejo: porCat.consultorio y cobros con «¿Quién paga?» (sin el cobro sin quién), aprox. {l[2]}')
+    st = page.evaluate('consResStats(consResMeses())')
+    check(st['prom'] == -15000 and st['gan'] == 1 and st['mejor']['mes'] == 'Octubre 2026' and st['peor']['mes'] == 'Agosto 2026', f"promedio, con ganancia, mejor y peor (sin el mes en curso) {st['prom']} {st['gan']}")
+    page.evaluate('MENU.consres()'); page.wait_for_selector('.sheet #cr-tot'); page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current', 'history')} == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Resultado del consultorio (v4.19): sin meses cerrados')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(hist=False), fecha=F)
+    page.evaluate('MENU.consres()'); page.wait_for_selector('.sheet #cr-tot')
+    s0 = txt(page, '.sheet')
+    check('Todavía no hay meses cerrados' in s0 and page.locator('.sheet .cr-f').count() == 1 and page.locator('#cr-mp').count() == 0 and 'aprox.' not in s0, 'vacío: pista, solo el mes en curso, sin mejor/peor ni nota')
+    page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    print('\n== Resultado del consultorio (v4.19): al cerrar el mes se guarda detalle.amb')
+    page.evaluate('sheetCerrar()'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+    h = get(page, 'history')
+    a = h[0]['detalle'].get('amb') if h else None
+    check(a and a['cons'] == {'ing': 280000, 'fijos': 150000, 'variables': 12000} and a['hogar']['ing'] == 1000000, f'detalle.amb guardado {a}')
+    l = page.evaluate('consResMeses()')
+    check(len(l) == 2 and l[1]['mes'] == 'Noviembre 2026' and l[1]['res'] == 118000 and not l[1]['aprox'], f'el mes cerrado aparece con su resultado {l}')
+    page.click('.nav [data-tab=historial]'); page.wait_for_timeout(200); page.click('.h-head'); page.wait_for_timeout(200)
+    check('Consultorio: ingresos $ 280.000' in txt(page, '#app') and 'resultado $ 118.000' in txt(page, '#app'), 'el Historial muestra el resultado del consultorio')
+    page.reload(); page.wait_for_selector('.hero'); check(page.evaluate('consResMeses()[1].res') == 118000, 'recarga')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'consres {w} {theme}'
+        print(f'\n== Resultado del consultorio (v4.19) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=consres]')
+        m = txt(page, '.sheet [data-run=consres]'); check('Resultado del consultorio' in m and 'Este mes $ 118.000' in m and 'promedio −$ 15.000' in m, f'{label}: ítem del menú ⋮ «{m}»')
+        page.click('.sheet [data-run=consres]'); page.wait_for_selector('.sheet #cr-tot')
+        tot = txt(page, '#cr-tot'); check('$ 118.000' in tot and '−$ 15.000' in tot and '1 de 2' in tot, f'{label}: arriba «{tot}»')
+        mp = txt(page, '#cr-mp'); check('Octubre 2026' in mp and '$ 50.000' in mp and 'Agosto 2026' in mp and '−$ 80.000' in mp, f'{label}: mejor y peor «{mp}»')
+        check(page.locator('.sheet .cr-f').count() == 3 and page.locator('.sheet .cr-bar i.neg').count() == 1 and 'aprox.' in txt(page, '[data-cr-mes="Agosto 2026"]') and 'en curso' in txt(page, '.cr-act'), f'{label}: filas, barra roja del negativo, aprox. y en curso')
+        check('no quedaron guardados' in txt(page, '.sheet .cr-nota'), f'{label}: nota de aprox.')
+        wd = page.evaluate("[...document.querySelectorAll('.sheet .cr-bar i')].map(i=>i.style.width)"); check(wd == ['100%', '42%', '68%'], f'{label}: barras proporcionales {wd}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v419-cr-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet button:has-text("Hogar y consultorio")'); page.wait_for_selector('.sheet #amb-cons')
+        page.click('.sheet [data-amb-mes]'); page.wait_for_selector('.sheet #cr-tot'); check(True, f'{label}: ida y vuelta con «Hogar y consultorio»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.consres()'); page.wait_for_selector('.sheet #cr-tot')
+        check('118.000' not in txt(page, '.sheet') and page.locator('.sheet .cr-bar').count() == 0, f'{label}: «Ocultar montos» oculta montos y barras'); page.evaluate('PRIV.on=false')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4177,7 +4260,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
