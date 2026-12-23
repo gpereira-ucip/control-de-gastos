@@ -8,6 +8,8 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.20) resumen anual del consultorio (`consanual`): 12 meses del año, mes repetido, aprox., totales, por quién paga, CSV con coma
+    decimal y descarga, años, menú, desde «Resultado del consultorio», ocultar montos; 390/1280 claro/oscuro
   - (v4.19) resultado del consultorio mes a mes (`consres`): cálculo con meses nuevos (detalle.amb) y viejos (aprox.), promedio, mejor
     y peor, vacío, cierre que guarda detalle.amb, Historial, recarga, menú, ida y vuelta, ocultar montos; 390/1280 claro/oscuro
   - (v4.14) cobros sueltos (`cobros`): limpieza, alta con ingreso nuevo, lo ya anotado se conserva, pendiente que no suma, «Ya lo cobré»,
@@ -4241,6 +4243,101 @@ def consres(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def consanual(b):
+    """(v4.20, ítem 48) Resumen anual del consultorio para el contador. Sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def g(i, n, m, c): return {'id': i, 'nombre': n, 'estimado': m, 'categoria': c, 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}
+    def seed(hist=True):
+        ii = [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}, {'id': 'i3', 'nombre': 'Consultorio Prueba', 'estimado': 300000, 'nota': ''}]
+        gs = [g('g1', 'Alquiler', 400000, 'hogar'), g('g3', 'Alquiler de Consultorio', 150000, 'consultorio')]
+        ci = {'i1': {'real': '', 'cobrado': True}, 'i3': {'real': 280000, 'cobrado': True}}
+        cg = {'g1': {'real': '', 'pagado': True}, 'g3': {'real': '', 'pagado': False}}
+        mv = [{'id': 'm2', 'desc': 'Guantes', 'monto': 12000, 'categoria': 'consultorio', 'fecha': '2026-11-06', 'ts': 2}]
+        hs = []
+        if hist:
+            hs = [
+                {'mesLabel': 'Octubre 2026', 'ingresos': 1250000, 'gastos': 600000, 'ahorro': 650000, 'guardado': '2026-11-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000, 'consultorio': 200000}, 'amb': {'hogar': {'ing': 1000000, 'fijos': 400000, 'variables': 0}, 'cons': {'ing': 250000, 'fijos': 150000, 'variables': 50000}},
+                             'cobros': {'i1': {'nombre': 'Hospital Uno', 'l': [{'id': 'c9', 'monto': 250000, 'quien': 'os', 'os': 'OSDE'}, {'id': 'c8', 'monto': 5000, 'quien': 'part', 'pend': True}]}}}},
+                {'mesLabel': 'Octubre 2026', 'ingresos': 1, 'gastos': 1, 'ahorro': 0, 'guardado': '2026-10-31T10:00:00Z',
+                 'detalle': {'amb': {'hogar': {'ing': 0, 'fijos': 0, 'variables': 0}, 'cons': {'ing': 999999, 'fijos': 0, 'variables': 0}}}},
+                {'mesLabel': 'Septiembre 2026', 'ingresos': 1000000, 'gastos': 400000, 'ahorro': 600000, 'guardado': '2026-10-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000}, 'amb': {'hogar': {'ing': 1000000, 'fijos': 400000, 'variables': 0}, 'cons': {'ing': 0, 'fijos': 0, 'variables': 0}}}},
+                {'mesLabel': 'Agosto 2026', 'ingresos': 1100000, 'gastos': 580000, 'ahorro': 520000, 'guardado': '2026-09-01T10:00:00Z',
+                 'detalle': {'porCat': {'hogar': 400000, 'consultorio': 180000},
+                             'cobros': {'i2': {'nombre': 'Guardias', 'l': [{'id': 'c1', 'monto': 60000, 'quien': 'part'}, {'id': 'c2', 'monto': 40000, 'quien': 'os', 'os': 'osde'}, {'id': 'c3', 'monto': 90000}]}}}},
+                {'mesLabel': 'Julio 2026', 'ingresos': 900000, 'gastos': 300000, 'ahorro': 600000, 'guardado': '2026-08-01T10:00:00Z'},
+                {'mesLabel': 'Diciembre 2025', 'ingresos': 900000, 'gastos': 300000, 'ahorro': 600000, 'guardado': '2026-01-01T10:00:00Z',
+                 'detalle': {'amb': {'hogar': {'ing': 800000, 'fijos': 280000, 'variables': 0}, 'cons': {'ing': 100000, 'fijos': 20000, 'variables': 0}}}},
+            ]
+        return {'config': {'ingresos': ii, 'gastos': gs, 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': cg, 'ingresos': ci, 'movimientos': mv},
+                'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.19', 'vistoNovedades': ['4.19'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Resumen anual del consultorio (v4.20): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+    check(page.evaluate('consAnualAnios()') == [2026, 2025], 'años con datos, el más nuevo primero')
+    d = page.evaluate('consAnualData(2026)')
+    hay = [o['nombre'] for o in d['meses'] if o['hay']]
+    check(len(d['meses']) == 12 and hay == ['Agosto', 'Octubre', 'Noviembre'], f'12 meses; con datos: los que tienen algo del consultorio {hay}')
+    nov, octu, ago = d['meses'][10], d['meses'][9], d['meses'][7]
+    check(nov['actual'] and nov['ing'] == 280000 and nov['fijos'] == 150000 and nov['variables'] == 12000 and nov['res'] == 118000, f'mes en curso {nov}')
+    check(octu['ing'] == 250000 and octu['fijos'] == 150000 and octu['variables'] == 50000 and not octu['aprox'], f'mes repetido en el historial: vale el más nuevo {octu["ing"]}')
+    check(ago['aprox'] and ago['fijos'] is None and ago['gastos'] == 180000 and ago['ing'] == 100000, f'mes viejo aprox. {ago}')
+    t = d['tot']
+    check(t['ing'] == 630000 and t['gastos'] == 542000 and t['res'] == 88000 and t['n'] == 3 and t['aprox'], f'totales {t}')
+    check(d['quien'] == [{'n': 'OSDE', 'v': 290000, 'meses': 2}, {'n': 'Particular', 'v': 60000, 'meses': 1}], f'por quién paga (sin pendientes ni sin quién; OSDE y osde juntos) {d["quien"]}')
+    d25 = page.evaluate('consAnualData(2025)')
+    check(d25['tot']['ing'] == 100000 and d25['tot']['res'] == 80000 and not d25['tot']['aprox'] and d25['meses'][11]['hay'], f'2025 {d25["tot"]}')
+    csv = page.evaluate('consAnualCSV(consAnualData(2026))')
+    lin = csv.lstrip('\ufeff').split('\n')
+    check(csv.startswith('\ufeff') and lin[2] == '"Mes";"Ingresos";"Gastos fijos";"Gastos variables";"Gastos totales";"Resultado";"Nota"', f'CSV: BOM y encabezado {lin[2]}')
+    check('"Noviembre 2026";"280000";"150000";"12000";"162000";"118000";"Mes en curso' in csv, 'CSV: mes en curso con sus columnas')
+    check('"Agosto 2026";"100000";"";"";"180000";"-80000";"Aproximado' in csv and '"Enero 2026";"";"";"";"";"";"Sin datos"' in csv, 'CSV: mes aprox. y mes sin datos')
+    check('"Total";"630000";"";"";"542000";"88000"' in csv and '"OSDE";"290000";"2"' in csv and 'Montos en pesos' in csv, 'CSV: total, por quién paga y nota')
+    check(page.evaluate("csvNum(1234.5)") == '1234,5', 'CSV: coma decimal')
+    page.evaluate('MENU.consanual()'); page.wait_for_selector('.sheet #ca-tot'); page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current', 'history')} == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Resumen anual del consultorio (v4.20): sin datos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(hist=False) | {'current': {'mesLabel': 'Noviembre 2026', 'gastos': {}, 'ingresos': {}, 'movimientos': []}, 'config': {'ingresos': [], 'gastos': [], 'presupuestos': {}, 'recibos': []}}, fecha=F)
+    page.evaluate('MENU.consanual()'); page.wait_for_selector('.sheet #ca-tot')
+    check('Todavía no hay datos del consultorio en 2026' in txt(page, '.sheet') and page.locator('.ca-anios').count() == 0, 'vacío: pista y sin selector de año')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'consanual {w} {theme}'
+        print(f'\n== Resumen anual del consultorio (v4.20) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=consanual]')
+        m = txt(page, '.sheet [data-run=consanual]'); check('Resumen anual del consultorio' in m and '2026: resultado $ 88.000' in m, f'{label}: ítem del menú «{m}»')
+        page.click('.sheet [data-run=consanual]'); page.wait_for_selector('.sheet #ca-tot')
+        tot = txt(page, '#ca-tot'); check('$ 630.000' in tot and '$ 542.000' in tot and '$ 88.000' in tot, f'{label}: totales «{tot}»')
+        check(page.locator('.ca-t tbody tr').count() == 12 and page.locator('.ca-t tr.ca-sin').count() == 9, f'{label}: 12 filas, 9 sin datos')
+        check('en curso' in txt(page, '[data-ca-m="10"]') and 'aprox.' in txt(page, '[data-ca-m="7"]') and '−$ 80.000' in txt(page, '[data-ca-m="7"]'), f'{label}: en curso, aprox. y negativo')
+        q = txt(page, '#ca-quien'); check('OSDE' in q and '$ 290.000' in q and 'Particular' in q, f'{label}: por quién paga «{q}»')
+        sw = page.evaluate("(e=>[e.scrollWidth,e.clientWidth])(document.querySelector('.ca-tw'))")
+        check(sw[0] <= sw[1], f'{label}: la tabla entra sin desplazarse {sw}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v420-ca-{w}-{theme}.png'), full_page=True)
+        with page.expect_download() as dl:
+            page.click('.sheet button:has-text("Descargar para el contador")')
+        dd = dl.value; raw = open(dd.path(), 'rb').read().decode('utf-8')
+        check(dd.suggested_filename == 'Consultorio-2026-resumen-anual.csv' and '"Total";"630000"' in raw, f'{label}: descarga {dd.suggested_filename}')
+        check(page.locator('.sheet #ca-tot').count() == 1, f'{label}: la hoja queda abierta después de descargar')
+        page.click('.sheet [data-ca-anio="2025"]'); page.wait_for_timeout(200)
+        check(page.evaluate("document.querySelector('form.sheet').dataset.consanual") == '2025' and '$ 80.000' in txt(page, '#ca-tot') and page.locator('.sheet [data-ca-anio="2025"][aria-pressed=true]').count() == 1, f'{label}: cambiar a 2025')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('MENU.consres()'); page.wait_for_selector('.sheet #cr-tot'); page.click('.sheet [data-cr-anual]'); page.wait_for_selector('.sheet #ca-tot'); check(True, f'{label}: se llega desde «Resultado del consultorio»')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.consanual()'); page.wait_for_selector('.sheet #ca-tot')
+        check('630.000' not in txt(page, '.sheet'), f'{label}: «Ocultar montos» oculta los montos'); page.evaluate('PRIV.on=false')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4260,7 +4357,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
