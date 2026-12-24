@@ -4338,6 +4338,80 @@ def consanual(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def ahorrotend(b):
+    """(v4.21, ítem 52) Tendencia del ahorro de los últimos 12 meses. Solo lee: sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def h(mes, ing, ah, **kw): return {'mesLabel': mes, 'ingresos': ing, 'gastos': ing - ah, 'ahorro': ah, 'guardado': '2026-01-01T10:00:00Z'} | kw
+    def seed(hs):
+        return {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}],
+                           'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+                'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.20', 'vistoNovedades': ['4.20'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    HS = [h('Octubre 2026', 1000000, 300000, ahorroReal=300000, ahorroProyectado=280000), h('Octubre 2026', 5, 999999, gastos=0),
+          h('Septiembre 2026', 1000000, 200000), h('Agosto 2026', 1000000, -100000), h('Julio 2026', 800000, 100000),
+          h('Junio 2026', 1000000, 150000), h('Mayo 2026', 500000, 50000)]
+    F = '2026-11-20T10:00:00'
+    print('\n== Tendencia del ahorro (v4.21): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+    l = page.evaluate('ahorroMeses()')
+    check([o['mes'] for o in l] == ['Mayo 2026', 'Junio 2026', 'Julio 2026', 'Agosto 2026', 'Septiembre 2026', 'Octubre 2026'], f'meses ordenados, sin repetidos {[o["mes"] for o in l]}')
+    check(l[-1]['ahorro'] == 300000 and l[-1]['real'] and l[0]['pct'] == 10, f'mes repetido: vale el más nuevo; real y % {l[-1]}')
+    st = page.evaluate('ahorroTend()')
+    check(st['n'] == 6 and abs(st['prom'] - 116666.67) < 0.01 and st['total'] == 700000 and abs(st['pct'] - 700000 / 5300000 * 100) < 1e-6, f'promedio, total y % {st}')
+    check(abs(st['pend'] - 34285.71) < 0.01 and st['tend'] == 'sube', f'pendiente {st["pend"]} {st["tend"]}')
+    check(abs(st['ult3'] - 133333.33) < 0.01 and st['ant3'] == 100000, f'últimos 3 contra 3 anteriores {st["ult3"]} {st["ant3"]}')
+    check(st['mejor']['mes'] == 'Octubre 2026' and st['peor']['mes'] == 'Agosto 2026' and st['neg'] == 1, 'mejor, peor y meses negativos')
+    act = page.evaluate('ahorroActual()')
+    check(act['actual'] and act['ahorro'] == 600000 and act['mes'] == 'Noviembre 2026', f'mes en curso proyectado {act}')
+    check(page.evaluate("ahorroTend([{k:1,ahorro:100,ing:1000},{k:2,ahorro:100,ing:1000},{k:3,ahorro:101,ing:1000}]).tend") == 'estable', 'cambio chico: estable')
+    check(page.evaluate("ahorroTend([{k:1,ahorro:300,ing:1000},{k:2,ahorro:200,ing:1000},{k:3,ahorro:100,ing:1000}]).tend") == 'baja', 'baja')
+    page.evaluate('MENU.ahorrotend()'); page.wait_for_selector('.sheet #at-tot'); page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current', 'history')} == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Tendencia del ahorro (v4.21): más de 12 meses, pocos meses y vacío')
+    meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+    largo = [h(f'{meses[m]} {y}', 1000000, 1000 * (y * 12 + m)) for y in (2025, 2026) for m in range(12) if (y, m) < (2026, 10)][::-1]
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(largo), fecha=F)
+    l = page.evaluate('ahorroMeses()')
+    check(len(largo) == 22 and len(l) == 12 and l[0]['mes'] == 'Noviembre 2025' and l[-1]['mes'] == 'Octubre 2026', f'se queda con los últimos 12 ({l[0]["mes"]} a {l[-1]["mes"]})')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS[:2]), fecha=F)
+    page.evaluate('MENU.ahorrotend()'); page.wait_for_selector('.sheet #at-tot')
+    check(page.locator('#at-pocos').count() == 1 and page.locator('#at-comp').count() == 0 and '—' in txt(page, '#at-tend'), 'un mes: sin tendencia, con la pista')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    ctx, page, errs = new_page(b, 390, 844, seed=seed([]), fecha=F)
+    page.evaluate('MENU.ahorrotend()'); page.wait_for_selector('.sheet .at-vacio')
+    check('Todavía no cerraste ningún mes' in txt(page, '.sheet') and '$ 600.000' in txt(page, '.sheet'), 'vacío: pista y lo proyectado de este mes')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'ahorrotend {w} {theme}'
+        print(f'\n== Tendencia del ahorro (v4.21) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(HS), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=ahorrotend]')
+        m = txt(page, '.sheet [data-run=ahorrotend]'); check('Tendencia del ahorro' in m and 'Promedio $ 116.667 por mes' in m and 'sube' in m, f'{label}: ítem del menú «{m}»')
+        page.click('.sheet [data-run=ahorrotend]'); page.wait_for_selector('.sheet #at-tot')
+        tot = txt(page, '#at-tot'); check('$ 116.667' in tot and '13,2 %' in tot and 'Sube' in tot and '$ 34.286 por mes' in tot, f'{label}: totales «{tot}»')
+        check(page.locator('.at-chart polyline').count() == 1 and page.locator('.at-chart circle').count() == 7 and page.locator('.at-chart .at-rec').count() == 1, f'{label}: línea, 6 puntos + en curso y tendencia')
+        c = txt(page, '#at-comp'); check('$ 133.333' in c and '$ 33.333 más' in c, f'{label}: comparación «{c}»')
+        e = txt(page, '#at-extremos'); check('Octubre 2026' in e and 'Agosto 2026' in e and '−$ 100.000' in e, f'{label}: mejor y peor «{e}»')
+        check(page.locator('.ca-t tbody tr').count() == 7 and 'en curso' in txt(page, '.ca-t tbody tr:first-child') and 'real' in txt(page, f'[data-at-k="{2026*12+9}"]'), f'{label}: tabla con el mes en curso arriba y «real»')
+        sw = page.evaluate("(e=>[e.scrollWidth,e.clientWidth])(document.querySelector('.sheet .ca-tw'))")
+        check(sw[0] <= sw[1], f'{label}: la tabla entra sin desplazarse {sw}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v421-at-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet button:has-text("Ver historial")'); page.wait_for_selector('#hist-at')
+        check('Tendencia del ahorro · Sube' in txt(page, '#hist-at'), f'{label}: enlace en el Historial')
+        page.click('#hist-at'); page.wait_for_selector('.sheet #at-tot'); check(True, f'{label}: se abre desde el Historial')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.ahorrotend()'); page.wait_for_selector('.sheet #at-tot')
+        check('116.667' not in txt(page, '.sheet'), f'{label}: «Ocultar montos» oculta los montos'); page.evaluate('PRIV.on=false')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4357,7 +4431,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

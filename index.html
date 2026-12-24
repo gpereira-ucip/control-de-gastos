@@ -567,6 +567,19 @@ details.mas>.fields{padding:2px 12px 14px}
 .ca-q li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13.5px}
 .ca-q li span{min-width:0;overflow-wrap:anywhere}.ca-q li b{white-space:nowrap}
 .ca-h{font-size:14px;margin:16px 0 0}
+.at-chart{margin:14px 0 4px}
+.at-ley{flex-wrap:wrap;margin:0 0 6px}
+.at-ley .at-i-rec{background:none;border-top:2px dashed var(--muted);height:0;border-radius:0;width:14px}
+.at-ley .at-i-act{background:var(--surface);border:2px solid var(--primary)}
+.at-frase{font-size:13.5px;margin:12px 0 0;line-height:1.45}
+.at-frase .neg{color:var(--neg)}.at-frase .pos{color:var(--pos)}
+.ca-q li span small{display:block;font-size:12px;color:var(--muted)}
+#at-tot .neg{color:var(--neg)} #at-tot .pos{color:var(--pos)}
+#at-tend small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.ca-q .neg{color:var(--neg)}.ca-q .pos{color:var(--pos)}
+.at-link-w{display:flex;justify-content:flex-end;margin-top:8px}
+.at-link-w .link{display:inline-flex;align-items:center;gap:6px}
+.at-link-w .link svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .amb-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px}.amb-mini div{padding:9px 10px;border-radius:11px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px;min-width:0}
 .amb-mini span{font-size:12px;color:var(--muted)}.amb-mini b{font-size:15px;overflow-wrap:anywhere}
 .cons-r span{min-width:0;overflow-wrap:anywhere}.cons-r span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.cons-r small{color:var(--muted);font-size:12px;white-space:nowrap}
@@ -796,8 +809,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.20';
+const VERSION = '4.21';
 const CHANGELOG = [
+  {v:'4.21', fecha:'24 dic 2026', items:[
+    'Tendencia del ahorro: en el menú ⋮ (y desde el gráfico del Historial) ves cuánto ahorraste en cada uno de los últimos 12 meses cerrados, en un gráfico de línea con el mes en curso proyectado.',
+    'Arriba, el promedio por mes, qué parte de los ingresos ahorraste y si la tendencia sube, baja o se mantiene; abajo, los últimos 3 meses contra los 3 anteriores, el mejor y el peor mes, y la tabla mes por mes.',
+    'Toma el ahorro real cuando lo anotaste al cerrar el mes, y si no, el proyectado. Solo mira los datos: no cambia nada.'
+  ]},
   {v:'4.20', fecha:'23 dic 2026', items:[
     'Resumen anual del consultorio para el contador: en el menú ⋮ (y desde «Resultado del consultorio») ves los 12 meses del año con ingresos, gastos fijos, gastos variables y resultado, y los totales arriba.',
     'Abajo, lo cobrado en el año por quién paga (cada obra social y los particulares), sumando los cobros en los que elegiste «¿Quién paga?».',
@@ -4158,6 +4176,75 @@ function viewMov(t){
     }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
 }
+/* ---------- Tendencia del ahorro (v4.21, ítem 52) ----------
+   Solo lee (sin cambio de esquema). Toma hist[] (ahorro = el real si se anotó al cerrar, si no el proyectado), un mes repetido vale
+   el más nuevo (el primero de hist), ordena por mes y se queda con los últimos AH_TEND_MESES. La tendencia es la pendiente de una recta
+   de cuadrados mínimos sobre el número de mes (los huecos cuentan); «estable» si cambia menos del 2 % del promedio (o de $ 1) por mes. */
+const AH_TEND_MESES = 12;
+function ahorroMeses(){
+  const out=[], vistos=new Set();
+  for(const h of (hist||[])){ const [m,y]=parseMes(h?.mesLabel); if(m<0) continue; const k=y*12+m; if(vistos.has(k)) continue; vistos.add(k);
+    const ing=Number(h.ingresos)||0, ah=Number(h.ahorro)||0;
+    out.push({k, m, y, mes:h.mesLabel, ing, gastos:Number(h.gastos)||0, ahorro:ah, real:h.ahorroReal!=null, pct: ing>0 ? ah/ing*100 : null}); }
+  return out.sort((a,b)=>a.k-b.k).slice(-AH_TEND_MESES);
+}
+function ahorroTend(l=ahorroMeses()){
+  const n=l.length; if(!n) return {n:0};
+  const sum=l.reduce((a,o)=>a+o.ahorro,0), sIng=l.reduce((a,o)=>a+o.ing,0), prom=sum/n;
+  let pend=null, tend=null;
+  if(n>=3){ const mx=l.reduce((a,o)=>a+o.k,0)/n; let num=0, den=0; l.forEach(o=>{ num+=(o.k-mx)*(o.ahorro-prom); den+=(o.k-mx)**2; });
+    pend=den? r2(num/den) : 0; tend = Math.abs(pend) < Math.max(1, Math.abs(prom)*0.02) ? 'estable' : pend>0 ? 'sube' : 'baja'; }
+  const avg=a=>a.length? r2(a.reduce((s,o)=>s+o.ahorro,0)/a.length) : null;
+  const ult3 = n>=6 ? avg(l.slice(-3)) : null, ant3 = n>=6 ? avg(l.slice(-6,-3)) : null;
+  const mejor=l.reduce((a,o)=>o.ahorro>a.ahorro?o:a), peor=l.reduce((a,o)=>o.ahorro<a.ahorro?o:a);
+  return {n, prom:r2(prom), total:r2(sum), pct: sIng>0 ? sum/sIng*100 : null, pend, tend, ult3, ant3, mejor, peor, neg:l.filter(o=>o.ahorro<0).length};
+}
+function ahorroActual(l=ahorroMeses()){
+  const [m,y]=parseMes(current.mesLabel); if(m<0) return null; const k=y*12+m; if(l.some(o=>o.k===k)) return null;
+  const t=totals(); return {k, m, y, mes:current.mesLabel, ing:t.ingresos, ahorro:t.ahorroFinal, real:t.real!=null, pct: t.ingresos>0 ? t.ahorroFinal/t.ingresos*100 : null, actual:true};
+}
+const mesCorto = o => `${MESES[o.m].slice(0,3)}${o.y!==new Date().getFullYear()?" '"+String(o.y).slice(2):''}`;
+function ahorroTendSVG(l, act, st){
+  const pts=[...l, ...(act?[act]:[])]; if(!pts.length) return '';
+  const W=420, H=190, padL=50, padR=10, top=12, bottom=24;
+  const vals=pts.map(o=>o.ahorro), hi=Math.max(0,...vals), lo=Math.min(0,...vals), rng=(hi-lo)||1;
+  const x=i=> pts.length===1 ? padL+(W-padL-padR)/2 : padL+(W-padL-padR)*i/(pts.length-1);
+  const y=v=> top+(hi-v)/rng*(H-top-bottom);
+  const grid=[hi, lo, ...(hi>0&&lo<0?[0]:[])].filter((v,i,a)=>a.indexOf(v)===i).map(v=>`<line x1="${padL}" x2="${W-padR}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" ${v===0?'':'stroke-dasharray="3 4"'}/><text x="${padL-6}" y="${y(v)+4}" text-anchor="end">${compact(v)}</text>`).join('');
+  const cerr=l.map((o,i)=>`${x(i).toFixed(1)},${y(o.ahorro).toFixed(1)}`).join(' ');
+  const linea = l.length>1 ? `<polyline points="${cerr}" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+  const proy = act && l.length ? `<line x1="${x(l.length-1)}" y1="${y(l[l.length-1].ahorro)}" x2="${x(l.length)}" y2="${y(act.ahorro)}" stroke="var(--primary)" stroke-width="2" stroke-dasharray="4 4"/>` : '';
+  let rec='';
+  if(st.pend!=null && l.length>=3){ const k0=l[0].k, mk=l.reduce((a,o)=>a+o.k,0)/l.length, b=st.prom-st.pend*mk, f=o=>st.pend*o.k+b;
+    rec=`<line class="at-rec" x1="${x(0)}" y1="${y(f(l[0])).toFixed(1)}" x2="${x(l.length-1)}" y2="${y(f(l[l.length-1])).toFixed(1)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 5" opacity=".8"/>`; void k0; }
+  const dots=pts.map((o,i)=>`<circle cx="${x(i)}" cy="${y(o.ahorro)}" r="${o.actual?5:4.5}" fill="${o.actual?'var(--surface)':o.ahorro<0?'var(--neg)':'var(--primary)'}" stroke="${o.ahorro<0?'var(--neg)':'var(--primary)'}" stroke-width="2"><title>${esc(o.mes)}${o.actual?' (en curso)':''}: ${conSigno(o.ahorro)}</title></circle>`).join('');
+  const step=Math.ceil(pts.length/7), lbl=pts.map((o,i)=> (i%step===0 || i===pts.length-1) ? `<text x="${x(i)}" y="${H-7}" text-anchor="middle">${esc(mesCorto(o))}</text>` : '').join('');
+  return `<div class="chart at-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ahorro de los últimos ${l.length} meses cerrados${act?' y el mes en curso proyectado':''}">${grid}${rec}${linea}${proy}${dots}${lbl}</svg></div>
+    <div class="legend-inline at-ley"><span><i style="background:var(--primary)"></i>Ahorro del mes</span>${rec?'<span><i class="at-i-rec"></i>Tendencia</span>':''}${act?'<span><i class="at-i-act"></i>En curso</span>':''}</div>`;
+}
+function ahorroTendTxt(st){
+  if(!st.n || st.tend==null) return '';
+  return st.tend==='estable' ? 'Se mantiene' : `${st.tend==='sube'?'Sube':'Baja'} ${money(Math.abs(st.pend))}/mes`;
+}
+function sheetAhorroTend(){
+  const l=ahorroMeses(), st=ahorroTend(l), act=ahorroActual(l), cls=n=>n<0?'neg':'pos', pct=v=>v==null?'—':`${v.toFixed(1).replace('.',',')} %`;
+  if(!st.n){ openSheet({title:'Tendencia del ahorro', body:`<div class="empty at-vacio"><b>Todavía no cerraste ningún mes</b>Cuando cierres meses, acá vas a ver cuánto ahorraste en cada uno y hacia dónde va.${act?`<br>Este mes vas ${act.ahorro<0?'a gastar':'a ahorrar'} ${money(Math.abs(act.ahorro))} (proyectado).`:''}</div>`,
+      actions:[{label:'Listo',primary:true,fn:()=>{}}]}); const f0=sheetActual?.form; if(f0) f0.dataset.ahtend='0'; return; }
+  const comp = st.ult3!=null ? (d=>`<p class="at-frase" id="at-comp">En los últimos 3 meses ahorraste en promedio <b>${conSigno(st.ult3)}</b> por mes: ${Math.abs(d)<1?'lo mismo que':`<b class="${cls(d)}">${money(Math.abs(d))} ${d>0?'más':'menos'}</b> que`} en los 3 anteriores.</p>`)(r2(st.ult3-st.ant3)) : '';
+  const fila=o=>`<tr data-at-k="${o.k}"><td>${esc(o.mes)}${o.actual?'<small>en curso · proyectado</small>':o.real?'<small>real</small>':''}</td><td class="${cls(o.ahorro)}">${conSigno(o.ahorro)}</td><td>${pct(o.pct)}</td></tr>`;
+  openSheet({title:'Tendencia del ahorro', body:`<p class="sheet-note">Cuánto te quedó cada mes en los últimos ${st.n===1?'mes cerrado':st.n+' meses cerrados'}${act?', y cómo viene este':''}.</p>
+    <div class="parc-res" id="at-tot"><div><span>Promedio por mes</span><b class="${cls(st.prom)}">${conSigno(st.prom)}</b></div><div><span>De los ingresos</span><b>${pct(st.pct)}</b></div><div><span>Tendencia</span><b id="at-tend" class="${st.tend==='baja'?'neg':''}">${st.tend==null?'—':st.tend==='estable'?'Se mantiene':st.tend==='sube'?'Sube':'Baja'}${st.tend&&st.tend!=='estable'?`<small>${money(Math.abs(st.pend))} por mes</small>`:''}</b></div></div>
+    ${ahorroTendSVG(l, act, st)}
+    ${st.tend==null?`<p class="cr-nota" id="at-pocos">Con 3 meses cerrados o más se calcula la tendencia.</p>`:''}
+    ${comp}
+    ${st.n>=2?`<ul class="ca-q" id="at-extremos"><li><span>Mejor mes <small>${esc(st.mejor.mes)}</small></span><b class="${cls(st.mejor.ahorro)}">${conSigno(st.mejor.ahorro)}</b></li><li><span>Peor mes <small>${esc(st.peor.mes)}</small></span><b class="${cls(st.peor.ahorro)}">${conSigno(st.peor.ahorro)}</b></li>${st.neg?`<li><span>Meses en que salió más de lo que entró</span><b class="neg">${st.neg}</b></li>`:''}</ul>`:''}
+    <div class="ca-tw"><table class="ca-t" aria-label="Ahorro por mes"><thead><tr><th>Mes</th><th>Ahorro</th><th>De los ingresos</th></tr></thead>
+      <tbody>${[...(act?[act]:[]), ...[...l].reverse()].map(fila).join('')}</tbody>
+      <tfoot><tr><td>Total <small>${st.n} ${st.n===1?'mes':'meses'}</small></td><td class="${cls(st.total)}">${conSigno(st.total)}</td><td>${pct(st.pct)}</td></tr></tfoot></table></div>
+    <p class="cr-nota">Ahorro de cada mes = el real si lo anotaste al cerrar; si no, ingresos menos gastos. El mes en curso todavía puede cambiar y no entra en los promedios.</p>`,
+    actions:[{label:'Ver historial',cls:'ghost',fn:()=>{ ui.tab='historial'; render(); }},{label:'Listo',primary:true,fn:()=>{}}]});
+  const f=sheetActual?.form; if(f) f.dataset.ahtend=String(st.n);
+}
 function histChart(){
   const data=[...hist].slice(0,12).reverse();
   if(data.length<1) return '';
@@ -4171,7 +4258,8 @@ function histChart(){
       <rect x="${cx+2}" y="${y(h.gastos)}" width="${bw}" height="${H-bottom-y(h.gastos)}" rx="4" fill="var(--neg)" opacity=".75"><title>Gastos ${money(h.gastos)}</title></rect>
       <text x="${cx}" y="${H-6}" text-anchor="middle">${m>=0?MESES[m].slice(0,3):esc(h.mesLabel.slice(0,3))}</text>`; }).join('');
   return `<div class="card"><div class="card-h"><h2>Evolución</h2><div class="legend-inline"><span><i style="background:var(--primary)"></i>Ingresos</span><span><i style="background:var(--neg)"></i>Gastos</span></div></div>
-    <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingresos y gastos de los últimos ${data.length} meses cerrados">${grid}${bars}</svg></div></div>`;
+    <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingresos y gastos de los últimos ${data.length} meses cerrados">${grid}${bars}</svg></div>
+    <div class="at-link-w"><button type="button" class="link" data-act="ahorro-tend" id="hist-at">${svg('pace')}Tendencia del ahorro${(t=>t?` · ${esc(t)}`:'')(ahorroTendTxt(ahorroTend()))}</button></div></div>`;
 }
 function viewHist(){
   if(!hist.length) return `<div class="card"><div class="empty"><b>Todavía no cerraste ningún mes</b>Cuando toques “Cerrar mes”, el resumen se guarda acá y arranca el mes siguiente.</div></div>`;
@@ -5096,6 +5184,7 @@ const MENU = {
   ambitos(){ sheetAmbitos(); },
   consres(){ sheetConsRes(); },
   consanual(){ sheetConsAnual(); },
+  ahorrotend(){ sheetAhorroTend(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   analisis(){ sheetAnalisis(); },
@@ -5280,6 +5369,7 @@ function sheetMenu(){
     it('ambitos','casa','Hogar y consultorio',(d=>`Resultado: hogar ${conSigno(d.hogar.res)} · consultorio ${conSigno(d.cons.res)}`)(ambData()))+
     it('consres','cruz','Resultado del consultorio',(l=>{ const s=consResStats(l); return `Este mes ${conSigno(l[0].res)}`+(s.prom!=null?` · promedio ${conSigno(s.prom)}`:' · mes a mes'); })(consResMeses()))+
     it('consanual','table','Resumen anual del consultorio',(d=>`${d.y}: resultado ${conSigno(d.tot.res)} · CSV para el contador`)(consAnualData(parseMes(current.mesLabel)[1])))+
+    it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
@@ -5539,6 +5629,7 @@ document.addEventListener('click', async e=>{
     case 'recibos': sheetRecibos(); break;
     case 'consultorio': sheetConsultorio(); break;
     case 'ambitos': sheetAmbitos(); break;
+    case 'ahorro-tend': sheetAhorroTend(); break;
     case 'rec-aviso-ok': { const fs=recBajasAviso().map(recBajaFirma); if(!fs.length) break;
       ui.recVistos=[...(ui.recVistos||[]), ...fs].slice(-REC_VISTOS_MAX); const vs=ui.recVistos;
       await metaPatch(mt=>{ mt.recVistos=vs; }); render(); toast('Listo, no te lo vuelvo a mostrar', async()=>{ ui.recVistos=(ui.recVistos||[]).filter(f=>!fs.includes(f)); const v2=ui.recVistos; await metaPatch(mt=>{ mt.recVistos=v2; }); render(); }); break; }
