@@ -4412,6 +4412,90 @@ def ahorrotend(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def reales(b):
+    """(v4.22, ítem 56) Valores reales con un índice que carga el usuario. config.indice opcional: sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def h(mes, ing, ah): return {'mesLabel': mes, 'ingresos': ing, 'gastos': ing - ah, 'ahorro': ah, 'guardado': '2026-01-01T10:00:00Z'}
+    def seed(hs, indice=None):
+        c = {'ingresos': [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}],
+             'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []}
+        if indice is not None: c['indice'] = indice
+        return {'config': c, 'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+                'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.21', 'vistoNovedades': ['4.21'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    HS = [h('Octubre 2026', 1000000, 200000), h('Septiembre 2026', 1000000, 100000), h('Agosto 2026', 1000000, -50000)]
+    IDX = {'nombre': 'IPC INDEC', 'v': {'2026-08': 100, '2026-09': 110, '2026-11': 125, 'basura': 5, '2026-13': 3, '2026-10x': 1, '2026-07': -4}}
+    F = '2026-11-20T10:00:00'
+    print('\n== Valores reales (v4.22): limpieza y cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS, IDX), fecha=F)
+    ci = page.evaluate('config.indice')
+    check(ci == {'nombre': 'IPC INDEC', 'v': {'2026-08': 100, '2026-09': 110, '2026-11': 125}}, f'limpieza del índice {ci}')
+    d = page.evaluate('realData()')
+    check(d['base']['key'] == '2026-11' and d['n'] == 3 and d['nCon'] == 2 and d['faltan'] == 1, f'base el mes en curso; falta octubre {d["base"]["key"]} {d["nCon"]} {d["faltan"]}')
+    r = {o['key']: o['ahorroR'] for o in d['l']}
+    check(r['2026-08'] == -62500 and abs(r['2026-09'] - 113636.36) < 0.01 and r['2026-10'] is None and r['2026-11'] == 600000, f'conversión {r}')
+    check(d['nom'] == 50000 and abs(d['real'] - 51136.36) < 0.01 and abs(d['infl'] - 25) < 1e-9, f'totales {d["nom"]} {d["real"]} {d["infl"]}')
+    check(page.evaluate("(limpiarIndice(config), config.indice.v['2026-08'])") == 100, 'limpiar dos veces no cambia nada')
+    check(page.evaluate("(()=>{const c={indice:{nombre:' ',v:{}}}; limpiarIndice(c); return 'indice' in c;})()") is False, 'índice vacío se quita')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Valores reales (v4.22): sin índice, sin meses y datos viejos')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+    check('indice' not in antes['config'], 'datos viejos: no se agrega nada')
+    page.evaluate('MENU.reales()'); page.wait_for_selector('.sheet .vr-vacio')
+    check('Falta cargar el índice' in txt(page, '.sheet') and 'no trae índices' in txt(page, '.sheet'), 'sin índice: explica y no inventa')
+    page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current', 'history')} == antes, 'mirar no cambia los datos')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Valores reales (v4.22): cargar, avisar, Deshacer y recargar')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS), fecha=F)
+    page.evaluate('MENU.reales()'); page.wait_for_selector('.sheet .vr-vacio')
+    page.click('.sheet button:has-text("Cargar índice")'); page.wait_for_selector('.sheet [name="ix_2026-08"]')
+    check(page.locator('.sheet .vr-fields input').count() == 4, 'un campo por mes (3 cerrados + en curso)')
+    page.fill('[name=nombre]', 'IPC'); page.fill('[name="ix_2026-08"]', 'abc'); page.click('.sheet button:has-text("Guardar")'); page.wait_for_timeout(200)
+    check('mayor a 0' in txt(page, '.sheet'), 'valor inválido: error en línea')
+    page.fill('[name="ix_2026-08"]', '1.000'); page.fill('[name="ix_2026-09"]', '1.100,5'); page.fill('[name="ix_2026-10"]', '2.500'); page.fill('[name="ix_2026-11"]', '2.600')
+    page.click('.sheet button:has-text("Guardar")'); page.wait_for_timeout(200)
+    check('¿está bien?' in txt(page, '.sheet') and page.locator('.sheet button:has-text("Guardar igual")').count() == 1, 'salto grande: pregunta antes de guardar')
+    page.fill('[name="ix_2026-10"]', '1.200'); page.fill('[name="ix_2026-11"]', '1.300'); page.click('.sheet button:has-text("Guardar")'); page.wait_for_selector('.sheet #vr-tot')
+    gi = get(page, 'config')['indice']
+    check(gi == {'nombre': 'IPC', 'v': {'2026-08': 1000, '2026-09': 1100.5, '2026-10': 1200, '2026-11': 1300}}, f'guardado en el dispositivo {gi}')
+    page.click('.sheet button:has-text("Cargar índice")'); page.wait_for_selector('.sheet [name="ix_2026-11"]')
+    check(page.input_value('[name="ix_2026-09"]') == '1100,5', 'el campo muestra el valor guardado con coma')
+    page.fill('[name="ix_2026-11"]', '2.600'); page.click('.sheet button:has-text("Guardar")'); page.wait_for_selector('.sheet button:has-text("Guardar igual")')
+    page.click('.sheet button:has-text("Guardar igual")'); page.wait_for_selector('.sheet #vr-tot')
+    check(get(page, 'config')['indice']['v']['2026-11'] == 2600, '«Guardar igual» guarda el salto grande')
+    page.click('#toast button'); page.wait_for_timeout(400)
+    check(get(page, 'config')['indice']['v']['2026-11'] == 1300, 'Deshacer vuelve al valor anterior')
+    page.reload(); page.wait_for_selector('.hero'); page.evaluate('MENU.reales()'); page.wait_for_selector('.sheet #vr-tot')
+    check('IPC' in txt(page, '.sheet-note') and '1 mes' not in txt(page, '.sheet'), 'recarga: el índice sigue')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'reales {w} {theme}'
+        print(f'\n== Valores reales (v4.22) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(HS, IDX), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=reales]')
+        m = txt(page, '.sheet [data-run=reales]'); check('Valores reales' in m and 'Noviembre 2026' in m and 'IPC INDEC' in m, f'{label}: ítem del menú «{m}»')
+        page.click('.sheet [data-run=reales]'); page.wait_for_selector('.sheet #vr-tot')
+        tot = txt(page, '#vr-tot'); check('$ 50.000' in tot and '$ 51.136' in tot and '25,0 %' in tot and '2 de 3' in tot, f'{label}: totales «{tot}»')
+        check('Falta el índice' in txt(page, '[data-vr-k="2026-10"]') and '−$ 62.500' in txt(page, '[data-vr-k="2026-08"]') and page.locator('#vr-faltan').count() == 1, f'{label}: tabla y aviso del mes sin índice')
+        sw = page.evaluate("(e=>[e.scrollWidth,e.clientWidth])(document.querySelector('.sheet .ca-tw'))"); check(sw[0] <= sw[1], f'{label}: la tabla entra {sw}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v422-vr-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet button:has-text("Cargar índice")'); page.wait_for_selector('.sheet [name="ix_2026-11"]')
+        page.wait_for_timeout(400); no_hscroll(page, w, label + ' cargar'); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA al cargar {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v422-idx-{w}-{theme}.png'), full_page=True)
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('MENU.ahorrotend()'); page.wait_for_selector('#at-reales'); page.click('#at-reales'); page.wait_for_selector('.sheet #vr-tot'); check(True, f'{label}: se abre desde Tendencia del ahorro')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.reales()'); page.wait_for_selector('.sheet #vr-tot')
+        check('51.136' not in txt(page, '.sheet') and '62.500' not in txt(page, '.sheet'), f'{label}: «Ocultar montos» oculta los montos'); page.evaluate('PRIV.on=false')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4431,7 +4515,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

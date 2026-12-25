@@ -573,6 +573,9 @@ details.mas>.fields{padding:2px 12px 14px}
 .at-ley .at-i-act{background:var(--surface);border:2px solid var(--primary)}
 .at-frase{font-size:13.5px;margin:12px 0 0;line-height:1.45}
 .at-frase .neg{color:var(--neg)}.at-frase .pos{color:var(--pos)}
+.vr-falta{color:var(--muted);font-weight:500}
+#vr-tot small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
+.vr-fields{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .ca-q li span small{display:block;font-size:12px;color:var(--muted)}
 #at-tot .neg{color:var(--neg)} #at-tot .pos{color:var(--pos)}
 #at-tend small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
@@ -809,8 +812,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.21';
+const VERSION = '4.22';
 const CHANGELOG = [
+  {v:'4.22', fecha:'25 dic 2026', items:[
+    'Valores reales: en el menú ⋮ (y desde «Tendencia del ahorro») ves el ahorro de cada mes llevado a pesos de hoy, para comparar meses sin que la inflación confunda.',
+    'El índice lo cargás vos, mes por mes, con «Cargar índice» (por ejemplo, el IPC que publica el INDEC). La app no trae ni inventa índices: si a un mes le falta, lo avisa y no lo cuenta.',
+    'Arriba, el ahorro total como lo anotaste y en pesos de hoy, cuánto subió el índice en el período y el promedio real por mes. Si un valor sube o baja mucho de un mes a otro, te pregunta antes de guardarlo.'
+  ]},
   {v:'4.21', fecha:'24 dic 2026', items:[
     'Tendencia del ahorro: en el menú ⋮ (y desde el gráfico del Historial) ves cuánto ahorraste en cada uno de los últimos 12 meses cerrados, en un gráfico de línea con el mes en curso proyectado.',
     'Arriba, el promedio por mes, qué parte de los ingresos ahorraste y si la tendencia sube, baja o se mantiene; abajo, los últimos 3 meses contra los 3 anteriores, el mejor y el peor mes, y la tabla mes por mes.',
@@ -1855,6 +1863,7 @@ function normalize(){
   Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); limpiarFact(st); });
   if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object') limpiarAdj(m); });
   limpiarAhorro(current); limpiarSac(current);
+  limpiarIndice(config);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; limpiarDiaCobro(x); });
   Object.values(current.ingresos).forEach(limpiarCobros);
   if(!Array.isArray(hist)) hist=[];
@@ -4241,9 +4250,73 @@ function sheetAhorroTend(){
     <div class="ca-tw"><table class="ca-t" aria-label="Ahorro por mes"><thead><tr><th>Mes</th><th>Ahorro</th><th>De los ingresos</th></tr></thead>
       <tbody>${[...(act?[act]:[]), ...[...l].reverse()].map(fila).join('')}</tbody>
       <tfoot><tr><td>Total <small>${st.n} ${st.n===1?'mes':'meses'}</small></td><td class="${cls(st.total)}">${conSigno(st.total)}</td><td>${pct(st.pct)}</td></tr></tfoot></table></div>
-    <p class="cr-nota">Ahorro de cada mes = el real si lo anotaste al cerrar; si no, ingresos menos gastos. El mes en curso todavía puede cambiar y no entra en los promedios.</p>`,
+    <p class="cr-nota">Ahorro de cada mes = el real si lo anotaste al cerrar; si no, ingresos menos gastos. El mes en curso todavía puede cambiar y no entra en los promedios.</p>
+    <div class="at-link-w"><button type="button" class="link" data-run="reales" id="at-reales">${svg('pace')}Ver en valores reales (sin la inflación)</button></div>`,
     actions:[{label:'Ver historial',cls:'ghost',fn:()=>{ ui.tab='historial'; render(); }},{label:'Listo',primary:true,fn:()=>{}}]});
   const f=sheetActual?.form; if(f) f.dataset.ahtend=String(st.n);
+}
+/* ---------- Valores reales (v4.22, ítem 56) ----------
+   config.indice = {nombre, v:{'AAAA-MM': valor>0}} es opcional (sin cambio de esquema; limpiarIndice en normalize). El índice lo carga
+   el usuario: la app no trae ni inventa valores. Los meses son los de ahorroMeses() más el mes en curso; la base es el mes más nuevo de
+   esa lista que tenga índice y cada monto se lleva a pesos de la base: monto × índice(base) / índice(mes). Sin índice no se convierte. */
+const IDX_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
+function limpiarIndice(c){
+  const i=c?.indice; if(!i || typeof i!=='object'){ if(c) delete c.indice; return; }
+  const v={}; if(i.v && typeof i.v==='object') for(const [k,x] of Object.entries(i.v)){ const n=Number(x); if(IDX_KEY.test(k) && isFinite(n) && n>0 && n<1e12) v[k]=n; }
+  const nombre=String(i.nombre||'').trim().slice(0,30);
+  if(!Object.keys(v).length && !nombre){ delete c.indice; return; }
+  c.indice={nombre, v};
+}
+const mesKey = o => `${o.y}-${String(o.m+1).padStart(2,'0')}`;
+const idxNombre = () => (config.indice?.nombre||'').trim() || 'el índice';
+function realData(){
+  const v=config.indice?.v||{}, act=ahorroActual(ahorroMeses());
+  const l=[...ahorroMeses(), ...(act?[act]:[])].map(o=>({...o, key:mesKey(o), idx: v[mesKey(o)]??null}));
+  const b=[...l].reverse().find(o=>o.idx);
+  l.forEach(o=>{ o.f = b && o.idx ? b.idx/o.idx : null; o.ahorroR = o.f!=null ? r2(o.ahorro*o.f) : null; o.ingR = o.f!=null ? r2(o.ing*o.f) : null; });
+  const cerr=l.filter(o=>!o.actual), con=cerr.filter(o=>o.f!=null);
+  const primero=l.find(o=>o.idx);
+  return {l, base:b||null, n:cerr.length, nCon:con.length, faltan:cerr.length-con.length,
+    nom: r2(con.reduce((a,o)=>a+o.ahorro,0)), real: r2(con.reduce((a,o)=>a+o.ahorroR,0)), prom: con.length ? r2(con.reduce((a,o)=>a+o.ahorroR,0)/con.length) : null,
+    infl: b && primero && primero!==b ? (b.idx/primero.idx-1)*100 : null, desde: primero||null};
+}
+const pctTxt = v => `${v.toFixed(1).replace('.',',')} %`;
+function sheetReales(){
+  const d=realData(), cls=n=>n<0?'neg':'pos';
+  const acc=[{label:'Cargar índice',cls:'ghost',fn:()=>{ sheetIndice(); return false; }},{label:'Listo',primary:true,fn:()=>{}}];
+  if(!d.l.length) return openSheet({title:'Valores reales', body:`<div class="empty vr-vacio"><b>Todavía no hay meses para comparar</b>Cuando cierres meses, acá vas a poder verlos en pesos de hoy.</div>`, actions:[{label:'Listo',primary:true,fn:()=>{}}]});
+  if(!d.base) return openSheet({title:'Valores reales', body:`<div class="empty vr-vacio"><b>Falta cargar el índice</b>Con la inflación, $ 100.000 de hace un año no valen lo mismo que hoy. Cargá un índice de precios mes por mes (por ejemplo, el IPC que publica el INDEC) y acá vas a ver tu ahorro de cada mes en pesos de hoy.</div><p class="cr-nota">La app no trae índices ni los inventa: los valores los escribís vos.</p>`, actions:acc});
+  const fila=o=>`<tr data-vr-k="${o.key}"${o.f==null?' class="ca-sin"':''}><td>${esc(o.mes)}${o.actual?'<small>en curso · proyectado</small>':''}</td><td class="${cls(o.ahorro)}">${conSigno(o.ahorro)}</td><td>${o.f==null?'<span class="vr-falta">Falta el índice</span>':`<span class="${cls(o.ahorroR)}">${conSigno(o.ahorroR)}</span>`}</td></tr>`;
+  openSheet({title:'Valores reales', body:`<p class="sheet-note">Tu ahorro de cada mes en pesos de <b>${esc(d.base.mes)}</b>, según ${esc(idxNombre())}. Así podés comparar meses sin que la inflación confunda.</p>
+    <div class="parc-res" id="vr-tot"><div><span>Ahorro anotado${d.nCon!==d.n?` <small>${d.nCon} de ${d.n} meses</small>`:''}</span><b class="${cls(d.nom)}">${d.nCon?conSigno(d.nom):'—'}</b></div><div><span>En pesos de ${esc(d.base.mes)}</span><b class="${cls(d.real)}">${d.nCon?conSigno(d.real):'—'}</b></div><div><span>Subió el índice</span><b>${d.infl==null?'—':pctTxt(d.infl)}${d.infl!=null?`<small>desde ${esc(d.desde.mes)}</small>`:''}</b></div></div>
+    ${d.prom!=null?`<p class="at-frase" id="vr-prom">En pesos de hoy ahorraste en promedio <b class="${cls(d.prom)}">${conSigno(d.prom)}</b> por mes${d.nCon<d.n?` (en los ${d.nCon} meses con índice)`:''}.</p>`:''}
+    ${d.faltan?`<p class="cr-nota" id="vr-faltan">A ${d.faltan===1?'1 mes cerrado le falta':`${d.faltan} meses cerrados les falta`} el índice: no se cuenta${d.faltan===1?'':'n'} arriba. Tocá «Cargar índice» para completarlo.</p>`:''}
+    <div class="ca-tw"><table class="ca-t" aria-label="Ahorro por mes en valores reales"><thead><tr><th>Mes</th><th>Ahorro</th><th>En pesos de ${esc(mesCorto(d.base))}</th></tr></thead>
+      <tbody>${[...d.l].reverse().map(fila).join('')}</tbody></table></div>
+    <p class="cr-nota">Cuenta: ahorro del mes × índice de ${esc(d.base.mes)} ÷ índice de ese mes. El mes en curso todavía puede cambiar y no entra en los totales.</p>`, actions:acc});
+}
+function sheetIndice(){
+  const d=realData(), v=config.indice?.v||{}, meses=[...d.l].reverse();
+  if(!meses.length){ sheetReales(); return; }
+  openSheet({title:'Cargar índice', body:`<p class="sheet-note">Escribí el valor del índice de cada mes, tal como lo publica la fuente (por ejemplo, el IPC nivel general del INDEC). Lo que dejes vacío queda sin índice.</p>
+    <div class="fields"><div class="field full"><label>Nombre del índice</label><input class="inp" name="nombre" maxlength="30" value="${esc(config.indice?.nombre||'')}" placeholder="Por ejemplo, IPC INDEC"></div></div>
+    <div class="fields vr-fields">${meses.map(o=>`<div class="field"><label>${esc(o.mes)}</label><input class="inp" name="ix_${o.key}" inputmode="decimal" value="${v[o.key]!=null?esc(String(v[o.key]).replace('.',',')):''}" placeholder="Sin índice"></div>`).join('')}</div>`,
+    actions:[{label:'Volver',cls:'ghost',fn:()=>{ sheetReales(); return false; }},{label:'Guardar',primary:true,fn:async(form,fd)=>{
+      const errores={}, avisos={}, nuevo={...v};
+      meses.forEach(o=>{ const raw=String(fd.get('ix_'+o.key)||'').trim(); if(!raw){ delete nuevo[o.key]; return; }
+        const r=leerMonto(raw); if(r.error || r.n==='' || !(r.n>0)){ errores['ix_'+o.key]='Escribí un número mayor a 0, por ejemplo 8.512,3'; return; } nuevo[o.key]=r.n; });
+      if(Object.keys(errores).length){ validarForm(form, errores); return false; }
+      const ks=Object.keys(nuevo).sort();
+      ks.forEach((k,i)=>{ if(!i) return; const a=nuevo[ks[i-1]], b=nuevo[k], [y0,m0]=ks[i-1].split('-').map(Number), [y1,m1]=k.split('-').map(Number);
+        if((y1*12+m1)-(y0*12+m0)!==1 || !meses.some(o=>o.key===k)) return; const c=(b/a-1)*100;
+        if(c>50 || c< -20) avisos['ix_'+k]=`Cambia ${c>0?'+':''}${pctTxt(c)} contra el mes anterior: ¿está bien?`; });
+      if(!validarForm(form, errores, avisos)) return false;
+      const antes=config.indice ? JSON.parse(JSON.stringify(config.indice)) : null, cfg=config;
+      config.indice={nombre:String(fd.get('nombre')||'').trim().slice(0,30), v:nuevo}; limpiarIndice(config);
+      await saveAll(); render(); sheetReales();
+      toast(config.indice && Object.keys(config.indice.v).length ? 'Índice guardado' : 'Índice vacío: sin valores reales', async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } if(antes) config.indice=antes; else delete config.indice; await saveAll(); render(); if(sheetActual?.form?.querySelector('#vr-tot, .vr-vacio')) sheetReales(); });
+      return false;
+    }}]});
 }
 function histChart(){
   const data=[...hist].slice(0,12).reverse();
@@ -5185,6 +5258,7 @@ const MENU = {
   consres(){ sheetConsRes(); },
   consanual(){ sheetConsAnual(); },
   ahorrotend(){ sheetAhorroTend(); },
+  reales(){ sheetReales(); },
   simular(){ sheetSimular(); },
   acerca(){ sheetAcerca(); },
   analisis(){ sheetAnalisis(); },
@@ -5370,6 +5444,7 @@ function sheetMenu(){
     it('consres','cruz','Resultado del consultorio',(l=>{ const s=consResStats(l); return `Este mes ${conSigno(l[0].res)}`+(s.prom!=null?` · promedio ${conSigno(s.prom)}`:' · mes a mes'); })(consResMeses()))+
     it('consanual','table','Resumen anual del consultorio',(d=>`${d.y}: resultado ${conSigno(d.tot.res)} · CSV para el contador`)(consAnualData(parseMes(current.mesLabel)[1])))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
+    it('reales','pace','Valores reales',(d=>d.base?`En pesos de ${esc(d.base.mes)} según ${esc(idxNombre())}`:'Tu ahorro sin la inflación, con un índice que cargás vos')(realData()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
     it('simular','wand','¿Y si…?','Simulá cambios y mirá el ahorro')+
     it('theme','moon','Cambiar tema','Alternar entre modo claro y oscuro')+
