@@ -4496,6 +4496,80 @@ def reales(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def anual(b):
+    """(v4.23, ítem 60) Resumen anual: totales, mejor y peor mes, por categoría. Solo lee: sin cambio de esquema."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    def h(mes, ing, ah, pc=None, **kw):
+        d = {'mesLabel': mes, 'ingresos': ing, 'gastos': ing - ah, 'ahorro': ah, 'guardado': '2026-01-01T10:00:00Z'} | kw
+        if pc is not None: d['detalle'] = {'porCat': pc}
+        return d
+    def seed(hs):
+        return {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Hospital Uno', 'estimado': 1000000, 'nota': ''}],
+                           'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 400000, 'categoria': 'hogar', 'vence': '', 'nota': '', 'frecuencia': 'mensual', 'mesPago': None, 'debito': False}], 'presupuestos': {}, 'recibos': []},
+                'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+                'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.22', 'vistoNovedades': ['4.22'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    HS = [h('Octubre 2026', 1000000, 300000, {'hogar': 400000, 'comida': 300000}, ahorroReal=300000),
+          h('Octubre 2026', 5, 999999, {'hogar': 1}, gastos=0),
+          h('Septiembre 2026', 1000000, -50000, {'hogar': 400000, 'servicios': 150000, 'raro': 500000}),
+          h('Agosto 2026', 900000, 100000),
+          h('Diciembre 2025', 700000, 70000, {'hogar': 630000})]
+    F = '2026-11-20T10:00:00'
+    print('\n== Resumen anual (v4.23): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed(HS), fecha=F)
+    antes = {k: get(page, k) for k in ('config', 'current', 'history')}
+    check(page.evaluate('anualAnios()') == [2026, 2025], 'años con datos, el más nuevo primero')
+    d = page.evaluate('anualData(2026)')
+    t = d['tot']
+    check(len(d['meses']) == 12 and t['n'] == 4 and t['nCerr'] == 3 and t['actual'], f'12 meses, 4 con datos (3 cerrados + en curso) {t}')
+    check(t['ing'] == 3900000 and t['ahorro'] == 950000 and t['gastos'] == 2950000, f'totales con el mes en curso y sin el mes repetido {t}')
+    check(abs(t['pct'] - 950000 / 3900000 * 100) < 1e-9, '% ahorrado')
+    check(d['mejor']['nombre'] == 'Octubre' and d['peor']['nombre'] == 'Septiembre' and abs(d['prom'] - 116666.67) < 0.01, f'mejor, peor y promedio sin el mes en curso {d["prom"]}')
+    cats = {c['k']: c['v'] for c in d['cats']}
+    check(cats == {'hogar': 1200000, 'comida': 300000, 'otros': 500000, 'servicios': 150000}, f'por categoría (desconocida → Otros, en curso suma) {cats}')
+    check(d['cats'][0]['k'] == 'hogar' and d['cats'][0]['meses'] == 3 and d['sinCat'] == 1 and d['nCat'] == 3, 'orden, meses y mes sin detalle')
+    check(abs(sum(c['pct'] for c in d['cats']) - 100) < 1e-6, 'los % suman 100')
+    d5 = page.evaluate('anualData(2025)')
+    check(d5['tot']['n'] == 1 and d5['mejor'] is None and d5['prom'] == 70000, f'2025: un solo mes, sin mejor/peor {d5["tot"]}')
+    csv = page.evaluate('anualCSV(anualData(2026))')
+    check('"Total";"3900000";"2950000";"950000"' in csv and '"Hogar";"1200000"' in csv and '"Enero 2026";"";"";"";"Sin datos"' in csv, 'CSV con total, categorías y meses sin datos')
+    page.evaluate('MENU.anual()'); page.wait_for_selector('.sheet #an-tot'); page.keyboard.press('Escape'); page.wait_for_timeout(250)
+    check({k: get(page, k) for k in ('config', 'current', 'history')} == antes and get(page, 'meta')['schemaVersion'] == 5, 'mirar no cambia los datos ni el esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    print('\n== Resumen anual (v4.23): sin meses cerrados')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed([]), fecha=F)
+    page.evaluate('MENU.anual()'); page.wait_for_selector('.sheet #an-tot')
+    check(page.locator('#an-pocos').count() == 1 and page.locator('.ca-anios').count() == 0 and '$ 600.000' in txt(page, '#an-tot'), 'solo el mes en curso: pista y totales')
+    check(page.locator('[data-an-cat=hogar]').count() == 1, 'categorías del mes en curso')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'anual {w} {theme}'
+        print(f'\n== Resumen anual (v4.23) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed(HS), fecha=F)
+        page.click('[data-act=menu]'); page.wait_for_selector('.sheet [data-run=anual]')
+        m = txt(page, '.sheet [data-run=anual]'); check('Resumen anual' in m and '2026: ahorro $ 950.000' in m and 'mejor mes octubre' in m, f'{label}: ítem del menú «{m}»')
+        page.click('.sheet [data-run=anual]'); page.wait_for_selector('.sheet #an-tot')
+        tot = txt(page, '#an-tot'); check('$ 3.900.000' in tot and '$ 2.950.000' in tot and '$ 950.000' in tot and '24,4 %' in tot, f'{label}: totales «{tot}»')
+        e = txt(page, '#an-extremos'); check('Octubre' in e and 'Septiembre' in e and '−$ 50.000' in e and '$ 116.667' in e, f'{label}: mejor, peor y promedio «{e}»')
+        check(page.locator('#an-cats li').count() == 4 and '56 %' in txt(page, '[data-an-cat=hogar]') and page.locator('#an-sincat').count() == 1, f'{label}: categorías con % y aviso del mes sin detalle')
+        check(page.locator('.ca-t tbody tr').count() == 12 and page.locator('.ca-t tbody tr.ca-sin').count() == 8 and 'en curso' in txt(page, '[data-an-m="10"]') and 'real' in txt(page, '[data-an-m="9"]'), f'{label}: tabla de 12 meses')
+        sw = page.evaluate("(e=>[e.scrollWidth,e.clientWidth])(document.querySelector('.sheet .ca-tw'))"); check(sw[0] <= sw[1], f'{label}: la tabla entra {sw}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v423-an-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet [data-an-anio="2025"]'); page.wait_for_timeout(200)
+        check(page.evaluate("document.querySelector('form.sheet').dataset.anual") == '2025' and '$ 700.000' in txt(page, '#an-tot') and page.locator('#an-pocos').count() == 1, f'{label}: cambia a 2025')
+        with page.expect_download() as dl: page.click('.sheet button:has-text("Descargar CSV")')
+        check(dl.value.suggested_filename == 'Resumen-anual-2025.csv', f'{label}: descarga el CSV del año elegido')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate("ui.tab='historial'; render()"); page.wait_for_selector('#hist-an'); page.click('#hist-an'); page.wait_for_selector('.sheet #an-tot'); check(True, f'{label}: se abre desde el Historial')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        page.evaluate('PRIV.on=true'); page.evaluate('MENU.anual()'); page.wait_for_selector('.sheet #an-tot')
+        check('950.000' not in txt(page, '.sheet') and '1.200.000' not in txt(page, '.sheet'), f'{label}: «Ocultar montos» oculta los montos'); page.evaluate('PRIV.on=false')
+        page.keyboard.press('Escape'); page.wait_for_timeout(250)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4515,7 +4589,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

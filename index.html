@@ -564,6 +564,14 @@ details.mas>.fields{padding:2px 12px 14px}
 .ca-t tfoot small{display:inline}
 .ca-t .neg{color:var(--neg)}.ca-t .pos{color:var(--pos)}
 .ca-q{list-style:none;margin:8px 0 0;padding:0}
+.an-cats{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.an-cats li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:baseline;font-size:13.5px}
+.an-cats li>span{display:flex;align-items:center;gap:7px;min-width:0}
+.an-cats li>span i{width:10px;height:10px;border-radius:3px;flex:none}
+.an-cats li>span small{color:var(--muted);font-size:12px}
+.an-cats li>b{font-variant-numeric:tabular-nums}
+.an-cats .an-bar{grid-column:1/-1;height:8px;border-radius:5px;background:var(--surface-2);overflow:hidden}
+.an-cats .an-bar i{display:block;height:100%;border-radius:5px}
 .ca-q li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13.5px}
 .ca-q li span{min-width:0;overflow-wrap:anywhere}.ca-q li b{white-space:nowrap}
 .ca-h{font-size:14px;margin:16px 0 0}
@@ -580,7 +588,7 @@ details.mas>.fields{padding:2px 12px 14px}
 #at-tot .neg{color:var(--neg)} #at-tot .pos{color:var(--pos)}
 #at-tend small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
 .ca-q .neg{color:var(--neg)}.ca-q .pos{color:var(--pos)}
-.at-link-w{display:flex;justify-content:flex-end;margin-top:8px}
+.at-link-w{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 16px;margin-top:8px}
 .at-link-w .link{display:inline-flex;align-items:center;gap:6px}
 .at-link-w .link svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .amb-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px}.amb-mini div{padding:9px 10px;border-radius:11px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -812,8 +820,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.22';
+const VERSION = '4.23';
 const CHANGELOG = [
+  {v:'4.23', fecha:'26 dic 2026', items:[
+    'Resumen anual: en el menú ⋮ (y desde el Historial) ves el año entero de un vistazo: cuánto entró, cuánto salió y cuánto te quedó, mes por mes.',
+    'Te marca el mejor y el peor mes del año (por lo que ahorraste) y el promedio por mes. Si tenés más de un año cerrado, elegís cuál ver.',
+    'Abajo, en qué se fue la plata en el año por categoría, con barras y el porcentaje de cada una. «Descargar CSV» lo baja para abrir en Excel.'
+  ]},
   {v:'4.22', fecha:'25 dic 2026', items:[
     'Valores reales: en el menú ⋮ (y desde «Tendencia del ahorro») ves el ahorro de cada mes llevado a pesos de hoy, para comparar meses sin que la inflación confunda.',
     'El índice lo cargás vos, mes por mes, con «Cargar índice» (por ejemplo, el IPC que publica el INDEC). La app no trae ni inventa índices: si a un mes le falta, lo avisa y no lo cuenta.',
@@ -3531,6 +3544,62 @@ function sheetConsAnual(y){
     actions:[{label:'Descargar para el contador',cls:'ghost',fn:()=>{ download(`Consultorio-${y}-resumen-anual.csv`, consAnualCSV(consAnualData(y)), 'text/csv'); toast('CSV descargado (abre en Excel)'); return false; }},{label:'Listo',primary:true,fn:()=>{}}]});
   const f=sheetActual?.form; if(f){ f.dataset.consanual=String(y); f.querySelectorAll('[data-ca-anio]').forEach(b=>b.onclick=e=>{ e.preventDefault(); sheetConsAnual(b.dataset.caAnio); }); }
 }
+/* ---------- Resumen anual del hogar (v4.23, ítem 60) ----------
+   Solo lee (sin cambio de esquema). anualMeses() recorre TODO el historial (sin el tope de 12; un mes repetido vale el más nuevo)
+   y suma el mes en curso con totals() (actual:true; cuenta en los totales pero no en mejor/peor ni en el promedio, porque todavía cambia).
+   Ahorro de un mes cerrado = h.ahorro (el real si se anotó al cerrar). Por categoría = hist[].detalle.porCat (y totals().porCat del mes
+   en curso); una categoría desconocida va a «Otros»; los meses sin detalle (cerrados con versiones muy viejas) se cuentan aparte. */
+function anualMeses(){
+  const out=[], vistos=new Set(), add=(lbl,o)=>{ const [m,y]=parseMes(lbl); if(m<0) return; const k=y*12+m; if(vistos.has(k)) return; vistos.add(k); out.push({k, m, y, mes:lbl, ...o}); };
+  const t=totals(); add(current.mesLabel, {ing:r2(t.ingresos), gastos:r2(t.gastos), ahorro:r2(t.ahorroFinal), porCat:t.porCat, actual:true});
+  for(const h of (hist||[])){ const pc=h?.detalle?.porCat;
+    add(h?.mesLabel, {ing:r2(Number(h?.ingresos)||0), gastos:r2(Number(h?.gastos)||0), ahorro:r2(Number(h?.ahorro)||0), porCat: pc && typeof pc==='object' ? pc : null, actual:false, real:h?.ahorroReal!=null}); }
+  return out.sort((a,b)=>a.k-b.k);
+}
+function anualAnios(l=anualMeses()){ const s=new Set([parseMes(current.mesLabel)[1]]); l.forEach(o=>s.add(o.y)); return [...s].filter(y=>y>0).sort((a,b)=>b-a); }
+function anualData(y, l=anualMeses()){
+  const meses=MESES.map((nombre,m)=>{ const o=l.find(r=>r.y===y && r.m===m); return o ? {...o, nombre, hay:true} : {m, y, nombre, hay:false}; });
+  const con=meses.filter(o=>o.hay), cerr=con.filter(o=>!o.actual), sum=(a,k)=>r2(a.reduce((s,o)=>s+(Number(o[k])||0),0));
+  const tot={ing:sum(con,'ing'), gastos:sum(con,'gastos'), ahorro:sum(con,'ahorro'), n:con.length, nCerr:cerr.length, actual:con.some(o=>o.actual)};
+  tot.pct = tot.ing>0 ? tot.ahorro/tot.ing*100 : null;
+  const prom = cerr.length ? r2(sum(cerr,'ahorro')/cerr.length) : null;
+  const mejor = cerr.length>=2 ? cerr.reduce((a,o)=>o.ahorro>a.ahorro?o:a) : null, peor = cerr.length>=2 ? cerr.reduce((a,o)=>o.ahorro<a.ahorro?o:a) : null;
+  const ag={}; let nCat=0; con.forEach(o=>{ if(!o.porCat) return; nCat++; Object.entries(o.porCat).forEach(([k,v])=>{ const kk=CATS[k]?k:'otros', n=Number(v)||0; if(!n) return; const e=ag[kk]||(ag[kk]={v:0, meses:0}); e.v+=n; e.meses++; }); });
+  const totCat=Object.values(ag).reduce((s,e)=>s+e.v,0);
+  const cats=Object.entries(ag).map(([k,e])=>({k, v:r2(e.v), meses:e.meses, pct: totCat>0 ? e.v/totCat*100 : 0})).filter(c=>c.v>0).sort((a,b)=>b.v-a.v);
+  return {y, meses, tot, prom, mejor, peor, cats, totCat:r2(totCat), nCat, sinCat:con.length-nCat};
+}
+function anualCSV(d){
+  const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+  const rows=[[`Resumen anual ${d.y}`],[],['Mes','Ingresos','Gastos','Ahorro','Nota']];
+  d.meses.forEach(o=>rows.push(o.hay ? [`${o.nombre} ${o.y}`, csvNum(o.ing), csvNum(o.gastos), csvNum(o.ahorro), o.actual?'Mes en curso (todavía no cerrado)':o.real?'Ahorro real anotado al cerrar':''] : [`${o.nombre} ${o.y}`,'','','','Sin datos']));
+  rows.push(['Total', csvNum(d.tot.ing), csvNum(d.tot.gastos), csvNum(d.tot.ahorro), `${d.tot.n} ${d.tot.n===1?'mes':'meses'}`]);
+  if(d.cats.length){ rows.push([],['Gastos por categoría','Monto','% del total','Meses']); d.cats.forEach(c=>rows.push([cat(c.k).label, csvNum(c.v), String(Math.round(c.pct*10)/10).replace('.',','), c.meses])); }
+  rows.push([],[`Montos en pesos. Generado con Control Mensual ${VERSION} el ${new Date().toLocaleDateString('es-AR')}.`]);
+  return '\ufeff'+rows.map(r=>r.map(q).join(';')).join('\n');
+}
+function sheetAnual(y){
+  const l=anualMeses(), anios=anualAnios(l); y = anios.includes(Number(y)) ? Number(y) : anios[0];
+  const d=anualData(y,l), t=d.tot, cls=n=>n<0?'neg':'pos', max=d.cats.length?d.cats[0].v:1;
+  const fila=o=>o.hay
+    ? `<tr data-an-m="${o.m}"><td>${esc(o.nombre)}${o.actual?'<small>en curso</small>':o.real?'<small>real</small>':''}</td><td>${money(o.ing)}</td><td>${money(o.gastos)}</td><td class="${cls(o.ahorro)}">${conSigno(o.ahorro)}</td></tr>`
+    : `<tr class="ca-sin" data-an-m="${o.m}"><td>${esc(o.nombre)}</td><td colspan="3" style="text-align:center">Sin datos</td></tr>`;
+  const extremos = d.mejor ? `<ul class="ca-q" id="an-extremos"><li><span>Mejor mes <small>${esc(d.mejor.nombre)}</small></span><b class="${cls(d.mejor.ahorro)}">${conSigno(d.mejor.ahorro)}</b></li><li><span>Peor mes <small>${esc(d.peor.nombre)}</small></span><b class="${cls(d.peor.ahorro)}">${conSigno(d.peor.ahorro)}</b></li><li><span>Promedio por mes <small>${d.tot.nCerr} cerrados</small></span><b class="${cls(d.prom)}">${conSigno(d.prom)}</b></li></ul>`
+    : `<p class="cr-nota" id="an-pocos">Con 2 meses cerrados o más en ${y} vas a ver el mejor y el peor mes.</p>`;
+  const cats = d.cats.length ? `<h3 class="ca-h">En qué se fue la plata</h3><ul class="an-cats" id="an-cats">${d.cats.map(c=>`<li data-an-cat="${c.k}"><span><i style="background:${cat(c.k).color}"></i>${esc(cat(c.k).label)} <small>${Math.round(c.pct)} %</small></span><b>${money(c.v)}</b><div class="an-bar" aria-hidden="true"><i style="width:${Math.max(2,c.v/max*100).toFixed(1)}%;background:${cat(c.k).color}"></i></div></li>`).join('')}</ul>
+    ${d.sinCat?`<p class="cr-nota" id="an-sincat">${d.sinCat===1?'1 mes no tiene':`${d.sinCat} meses no tienen`} el detalle por categoría (se cerr${d.sinCat===1?'ó':'aron'} con una versión vieja de la app): no entra${d.sinCat===1?'':'n'} en este reparto.</p>`:''}` : '';
+  openSheet({title:`Resumen anual ${y}`, body:`<p class="sheet-note">Todo ${y} de un vistazo: lo que entró, lo que salió y lo que te quedó cada mes.</p>
+    ${anios.length>1?`<div class="ca-anios" role="group" aria-label="Año">${anios.map(a=>`<button type="button" data-an-anio="${a}" aria-pressed="${a===y}">${a}</button>`).join('')}</div>`:''}
+    <div class="parc-res" id="an-tot"><div><span>Ingresos</span><b>${money(t.ing)}</b></div><div><span>Gastos</span><b>${money(t.gastos)}</b></div><div><span>Ahorro${t.pct!=null?` <small>${pctTxt(t.pct)}</small>`:''}</span><b class="${cls(t.ahorro)}">${conSigno(t.ahorro)}</b></div></div>
+    ${extremos}
+    ${cats}
+    <div class="ca-tw"><table class="ca-t" aria-label="${y} por mes"><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Ahorro</th></tr></thead>
+      <tbody>${d.meses.map(fila).join('')}</tbody>
+      <tfoot><tr><td>Total <small>${t.n} ${t.n===1?'mes':'meses'}</small></td><td>${money(t.ing)}</td><td>${money(t.gastos)}</td><td class="${cls(t.ahorro)}">${conSigno(t.ahorro)}</td></tr></tfoot></table></div>
+    <p class="cr-nota">Ahorro de cada mes = el real si lo anotaste al cerrar; si no, ingresos menos gastos.${t.actual?' El mes en curso suma en los totales pero no en el mejor, el peor ni el promedio, porque todavía puede cambiar.':''}</p>`,
+    actions:[{label:'Descargar CSV',cls:'ghost',fn:()=>{ download(`Resumen-anual-${y}.csv`, anualCSV(anualData(y)), 'text/csv'); toast('CSV descargado (abre en Excel)'); return false; }},{label:'Listo',primary:true,fn:()=>{}}]});
+  const f=sheetActual?.form; if(f){ f.dataset.anual=String(y); f.querySelectorAll('[data-an-anio]').forEach(b=>b.onclick=e=>{ e.preventDefault(); sheetAnual(b.dataset.anAnio); }); }
+}
 function ambCard(){
   const d=ambData();
   return `<div class="card" data-key="amb" id="amb-card"><div class="card-h"><div><h2>Hogar y consultorio</h2><span class="sub">Resultado de cada uno</span></div><button class="link" data-act="ambitos">Ver detalle</button></div>
@@ -4332,7 +4401,7 @@ function histChart(){
       <text x="${cx}" y="${H-6}" text-anchor="middle">${m>=0?MESES[m].slice(0,3):esc(h.mesLabel.slice(0,3))}</text>`; }).join('');
   return `<div class="card"><div class="card-h"><h2>Evolución</h2><div class="legend-inline"><span><i style="background:var(--primary)"></i>Ingresos</span><span><i style="background:var(--neg)"></i>Gastos</span></div></div>
     <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingresos y gastos de los últimos ${data.length} meses cerrados">${grid}${bars}</svg></div>
-    <div class="at-link-w"><button type="button" class="link" data-act="ahorro-tend" id="hist-at">${svg('pace')}Tendencia del ahorro${(t=>t?` · ${esc(t)}`:'')(ahorroTendTxt(ahorroTend()))}</button></div></div>`;
+    <div class="at-link-w"><button type="button" class="link" data-act="ahorro-tend" id="hist-at">${svg('pace')}Tendencia del ahorro${(t=>t?` · ${esc(t)}`:'')(ahorroTendTxt(ahorroTend()))}</button><button type="button" class="link" data-act="anual" id="hist-an">${svg('table')}Resumen anual</button></div></div>`;
 }
 function viewHist(){
   if(!hist.length) return `<div class="card"><div class="empty"><b>Todavía no cerraste ningún mes</b>Cuando toques “Cerrar mes”, el resumen se guarda acá y arranca el mes siguiente.</div></div>`;
@@ -5257,6 +5326,7 @@ const MENU = {
   ambitos(){ sheetAmbitos(); },
   consres(){ sheetConsRes(); },
   consanual(){ sheetConsAnual(); },
+  anual(){ sheetAnual(); },
   ahorrotend(){ sheetAhorroTend(); },
   reales(){ sheetReales(); },
   simular(){ sheetSimular(); },
@@ -5443,6 +5513,7 @@ function sheetMenu(){
     it('ambitos','casa','Hogar y consultorio',(d=>`Resultado: hogar ${conSigno(d.hogar.res)} · consultorio ${conSigno(d.cons.res)}`)(ambData()))+
     it('consres','cruz','Resultado del consultorio',(l=>{ const s=consResStats(l); return `Este mes ${conSigno(l[0].res)}`+(s.prom!=null?` · promedio ${conSigno(s.prom)}`:' · mes a mes'); })(consResMeses()))+
     it('consanual','table','Resumen anual del consultorio',(d=>`${d.y}: resultado ${conSigno(d.tot.res)} · CSV para el contador`)(consAnualData(parseMes(current.mesLabel)[1])))+
+    it('anual','table','Resumen anual',(d=>`${d.y}: ahorro ${conSigno(d.tot.ahorro)}`+(d.mejor?` · mejor mes ${d.mejor.nombre.toLowerCase()}`:''))(anualData(parseMes(current.mesLabel)[1])))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
     it('reales','pace','Valores reales',(d=>d.base?`En pesos de ${esc(d.base.mes)} según ${esc(idxNombre())}`:'Tu ahorro sin la inflación, con un índice que cargás vos')(realData()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
@@ -5705,6 +5776,7 @@ document.addEventListener('click', async e=>{
     case 'consultorio': sheetConsultorio(); break;
     case 'ambitos': sheetAmbitos(); break;
     case 'ahorro-tend': sheetAhorroTend(); break;
+    case 'anual': sheetAnual(); break;
     case 'rec-aviso-ok': { const fs=recBajasAviso().map(recBajaFirma); if(!fs.length) break;
       ui.recVistos=[...(ui.recVistos||[]), ...fs].slice(-REC_VISTOS_MAX); const vs=ui.recVistos;
       await metaPatch(mt=>{ mt.recVistos=vs; }); render(); toast('Listo, no te lo vuelvo a mostrar', async()=>{ ui.recVistos=(ui.recVistos||[]).filter(f=>!fs.includes(f)); const v2=ui.recVistos; await metaPatch(mt=>{ mt.recVistos=v2; }); render(); }); break; }
