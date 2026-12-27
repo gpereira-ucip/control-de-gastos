@@ -458,6 +458,19 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .menu-item .ic{width:36px;height:36px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center;flex:none}
 .menu-item .ic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .mov-pista{font-size:12.5px;color:var(--muted);margin:-2px 2px 10px}
+.tag.etq{background:color-mix(in srgb,var(--primary) 12%,var(--surface));color:var(--primary);font-weight:600}
+.etq-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0 10px}
+.etq-chips button[data-etq]{border:1px solid var(--border);background:var(--surface);color:var(--primary);font:inherit;font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:99px;min-height:32px;cursor:pointer}
+.etq-chips button[data-etq][aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+.etq-chips .link{font-size:12.5px;margin-left:auto}
+.etq-ayuda{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.etq-sugs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.etq-sugs button{border:1px dashed var(--border);background:none;color:var(--primary);font:inherit;font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:99px;min-height:30px;cursor:pointer}
+.etq-g{border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px}
+.etq-g h4{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0;font-size:15px}
+.etq-g h4 span{color:var(--primary)}.etq-g h4 small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.etq-g .an-cats{margin-top:10px}
+.etq-g .link{margin-top:10px;font-size:13px}
 .mov-det{margin-bottom:12px}
 .summary-box{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .summary-box div{display:flex;justify-content:space-between}
@@ -820,8 +833,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.23';
+const VERSION = '4.24';
 const CHANGELOG = [
+  {v:'4.24', fecha:'27 dic 2026', items:[
+    'Etiquetas en los movimientos: escribí # en la descripción («Cena #vacaciones») y el gasto queda etiquetado. También podés agregarlas o cambiarlas tocando el movimiento.',
+    'Sirven para juntar gastos de distintas categorías: en «Movimientos» tocá una etiqueta para ver solo esos gastos con su total, o buscá «#vacaciones».',
+    'Nueva hoja «Etiquetas» (menú ⋮ o «Ver por etiqueta» en Movimientos): cuánto se fue en cada etiqueta este mes, repartido por categoría, y lo de los meses anteriores.'
+  ]},
   {v:'4.23', fecha:'26 dic 2026', items:[
     'Resumen anual: en el menú ⋮ (y desde el Historial) ves el año entero de un vistazo: cuánto entró, cuánto salió y cuánto te quedó, mes por mes.',
     'Te marca el mejor y el peor mes del año (por lo que ahorraste) y el promedio por mes. Si tenés más de un año cerrado, elegís cuál ver.',
@@ -1874,7 +1892,7 @@ function normalize(){
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
   Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); limpiarFact(st); });
-  if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object') limpiarAdj(m); });
+  if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object'){ limpiarAdj(m); limpiarEtq(m); } });
   limpiarAhorro(current); limpiarSac(current);
   limpiarIndice(config);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; limpiarDiaCobro(x); });
@@ -1974,6 +1992,7 @@ const IC = {
   resumen:'<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
   fijos:'<path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5"/>',
   movimientos:'<path d="M12 5v14M5 12h14"/>',
+  etq:'<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   historial:'<path d="M5 20V11M12 20V5M19 20v-6"/>',
   check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   download:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -3182,12 +3201,25 @@ const MOV_ADJ={texto:'Foto o PDF del ticket de esta compra. Se guarda al instant
 const movGrupo = d => 'tk-'+(normTxt(d)||'ticket');
 function sheetMovDet(id, foco){
   const m=current.movimientos.find(x=>x.id===id); if(!m) return;
+  const sugs=etqConocidas().filter(e=>!etqDe(m).includes(e)).slice(0,8);
   openSheet({title:esc(m.desc), body:`<div class="summary-box mov-det"><div><span>Monto</span><b>${money(m.monto)}</b></div><div><span>Fecha</span><b>${esc(fmtFecha(m.fecha))}</b></div><div><span>Categoría</span><b>${esc(cat(m.categoria).label)}</b></div></div>
-    ${adjBloque({nombre:m.desc}, m, MOV_ADJ)}`, actions:[{label:'Listo',primary:true,fn:()=>true}]});
+    <div class="fields" style="margin:12px 0 4px"><div class="field full"><label>Etiquetas</label><input class="inp" name="etq" id="etq-inp" value="${esc(etqTxt(etqDe(m)))}" placeholder="#vacaciones #regalos" autocomplete="off" autocapitalize="none" maxlength="140" aria-describedby="etq-ayuda"><small class="etq-ayuda" id="etq-ayuda">Hasta ${ETQ_MAX}, separadas por espacio. Juntan gastos de distintas categorías. Se guardan con «Listo».</small>
+    ${sugs.length?`<div class="etq-sugs" role="group" aria-label="Agregar una etiqueta que ya usaste">${sugs.map(e=>`<button type="button" data-etq-add="${esc(e)}">+ #${esc(e)}</button>`).join('')}</div>`:''}</div></div>
+    ${adjBloque({nombre:m.desc}, m, MOV_ADJ)}`, actions:[{label:'Listo',primary:true,fn:async(form,fd)=>{
+      const mv=current.movimientos.find(x=>x.id===id); if(!mv) return;
+      const tokens=String(fd.get('etq')||'').split(/[\s,;]+/).filter(Boolean), l=etqLista(tokens);
+      if(tokens.length>ETQ_MAX){ validarForm(form,{etq:`Hasta ${ETQ_MAX} etiquetas`}); return false; }
+      if(tokens.some(t=>!normEtq(t))){ validarForm(form,{etq:'Usá letras, números, - o _ (sin espacios dentro de una etiqueta)'}); return false; }
+      const antes=etqDe(mv).slice(); if(antes.join(' ')===l.join(' ')) return;
+      if(l.length) mv.etq=l; else delete mv.etq; await saveAll(); render();
+      toast(l.length?`Etiquetas: ${etqTxt(l)}`:'Etiquetas quitadas', async()=>{ const x=current.movimientos.find(q=>q.id===id); if(!x){ toast('Ya no se puede deshacer'); return; } if(antes.length) x.etq=antes; else delete x.etq; await saveAll(); render(); });
+    }}]});
   const f=sheetActual?.form; if(!f) return; f.dataset.mov=id;
+  f.querySelectorAll('[data-etq-add]').forEach(b=>b.onclick=e=>{ e.preventDefault(); const i=f.querySelector('#etq-inp'); const l=leerEtqInp(i.value); if(!l.includes(b.dataset.etqAdd)) i.value=(i.value.trim()+' #'+b.dataset.etqAdd).trim(); b.remove(); i.focus({preventScroll:true}); });
   movAdjEnlazar(f, id);
   if(foco) setTimeout(()=>f.querySelector(foco)?.focus({preventScroll:true}), 60);
 }
+const leerEtqInp = v => etqLista(String(v||'').split(/[\s,;]+/));
 function movAdjEnlazar(f, id){
   const mov=()=>current.movimientos.find(x=>x.id===id);
   adjEnlazar(f, id, {ref:'m-'+id, palabra:'Ticket', st:mov,
@@ -4184,10 +4216,68 @@ function movSugs(){
   return out.slice(0,60);
 }
 function movAtajos(){ return movRecientes().slice(0,6); }
+/* ---------- Etiquetas libres (v4.24, ítem 62) ----------
+   current.movimientos[].etq = ['vacaciones','regalos'] (opcional; sin cambio de esquema): minúsculas, sin tildes ni «#», hasta ETQ_MAX
+   de hasta ETQ_LARGO letras, números, - o _. Se escriben con # en la descripción («Cena #vacaciones») o desde la hoja del movimiento.
+   limpiarEtq en normalize; viajan en el respaldo; «Repetir» las copia; al cerrar el mes quedan en hist[].detalle.etq =
+   {etiqueta:{t, n, porCat:{cat:monto}}}. ui.movQ = '#etiqueta' filtra la lista por esa etiqueta (solo en memoria). */
+const ETQ_MAX = 5, ETQ_LARGO = 24;
+const normEtq = s => normTxt(String(s||'').replace(/^#+/,'')).replace(/[^a-z0-9_-]+/g,'').slice(0,ETQ_LARGO);
+const etqDe = m => Array.isArray(m?.etq) ? m.etq : [];
+function etqLista(l){ const out=[]; (Array.isArray(l)?l:[]).forEach(x=>{ const e=typeof x==='string' ? normEtq(x) : ''; if(e && !out.includes(e) && out.length<ETQ_MAX) out.push(e); }); return out; }
+function limpiarEtq(m){ if(!m || typeof m!=='object' || m.etq===undefined) return; const l=etqLista(m.etq); if(l.length) m.etq=l; else delete m.etq; }
+/* «Cena #vacaciones #Regalos» → {desc:'Cena', etq:['vacaciones','regalos']} */
+function separarEtq(txt){
+  const crudas=[]; const desc=String(txt||'').replace(/(^|\s)#([^\s#]+)/g,(a,sp,e)=>{ crudas.push(e); return sp; }).replace(/\s+/g,' ').trim();
+  return {desc, etq:etqLista(crudas), n:crudas.length};
+}
+const etqTxt = l => l.map(e=>'#'+e).join(' ');
+function etqDelMes(movs=current.movimientos){
+  const out={};
+  movs.forEach(m=>etqDe(m).forEach(e=>{ const o=out[e] ||= {t:0, n:0, porCat:{}}, v=Number(m.monto)||0; o.t=r2(o.t+v); o.n++; o.porCat[m.categoria]=r2((o.porCat[m.categoria]||0)+v); }));
+  return out;
+}
+/* Meses cerrados con etiquetas (un mes repetido vale el más nuevo), por etiqueta: total, movimientos y meses. */
+function etqAnteriores(){
+  const out={}, vistos=new Set();
+  (hist||[]).forEach(h=>{ const [m,y]=parseMes(h?.mesLabel); const k=m<0 ? 'x'+h?.mesLabel : y*12+m; if(vistos.has(k)) return; vistos.add(k);
+    const d=h?.detalle?.etq; if(!d || typeof d!=='object') return;
+    Object.entries(d).forEach(([e,o])=>{ const t=Number(o?.t)||0; if(!normEtq(e) || !(t>0)) return; const a=out[e] ||= {e, t:0, n:0, meses:[]}; a.t=r2(a.t+t); a.n+=Number(o?.n)||0; a.meses.push(h.mesLabel); }); });
+  return Object.values(out).sort((a,b)=>b.t-a.t || a.e.localeCompare(b.e));
+}
+/* Etiquetas para sugerir: las del mes y las del historial, las más usadas primero. */
+function etqConocidas(){
+  const c={}; current.movimientos.forEach(m=>etqDe(m).forEach(e=>{ c[e]=(c[e]||0)+1; })); etqAnteriores().forEach(o=>{ c[o.e]=(c[o.e]||0)+o.n; });
+  return Object.keys(c).sort((a,b)=>c[b]-c[a] || a.localeCompare(b));
+}
+function etqData(){
+  const d=etqDelMes(), tv=current.movimientos.reduce((a,m)=>a+(Number(m.monto)||0),0);
+  const mes=Object.entries(d).map(([e,o])=>({e, t:o.t, n:o.n, pct: tv>0 ? o.t/tv*100 : 0,
+    cats:Object.entries(o.porCat).filter(([,v])=>v>0).map(([k,v])=>({k, v})).sort((a,b)=>b.v-a.v)})).sort((a,b)=>b.t-a.t || a.e.localeCompare(b.e));
+  return {mes, ant:etqAnteriores(), variables:r2(tv), sinEtq:current.movimientos.filter(m=>!etqDe(m).length).length};
+}
+function sheetEtiquetas(){
+  const d=etqData();
+  const grupo=g=>{ const max=g.cats.length?g.cats[0].v:1;
+    return `<div class="etq-g" data-etq-g="${esc(g.e)}"><h4><span>#${esc(g.e)}<small>${g.n} ${g.n===1?'movimiento':'movimientos'} · ${Math.round(g.pct)} % de lo variable</small></span><b>${money(g.t)}</b></h4>
+      <ul class="an-cats">${g.cats.map(c=>`<li data-etq-cat="${c.k}"><span><i style="background:${cat(c.k).color}"></i>${esc(cat(c.k).label)}</span><b>${money(c.v)}</b><div class="an-bar" aria-hidden="true"><i style="width:${Math.max(2,c.v/max*100).toFixed(1)}%;background:${cat(c.k).color}"></i></div></li>`).join('')}</ul>
+      <button type="button" class="link" data-etq-ver="${esc(g.e)}">Ver los movimientos de #${esc(g.e)}</button></div>`; };
+  const vacio = !d.mes.length && !d.ant.length;
+  openSheet({title:'Etiquetas', body:`<p class="sheet-note">Las etiquetas juntan gastos de distintas categorías: por ejemplo, todo lo de <b>#vacaciones</b> (comida, transporte, salidas) en un solo total.</p>
+    ${vacio ? `<div class="arch-vacio" id="etq-vacio"><b>Todavía no hay etiquetas</b><p>Escribí # en la descripción al registrar un gasto, por ejemplo «Cena #vacaciones», o tocá un movimiento y agregalas.</p></div>` : ''}
+    ${d.mes.length ? `<h3 class="ca-h">${esc(current.mesLabel)}</h3><div id="etq-mes">${d.mes.map(grupo).join('')}</div>
+      ${d.sinEtq?`<p class="cr-nota" id="etq-sin">${d.sinEtq===1?'1 movimiento no tiene':`${d.sinEtq} movimientos no tienen`} etiqueta. Un gasto con dos etiquetas suma en las dos.</p>`:''}`
+      : vacio ? '' : `<p class="cr-nota" id="etq-mes-vacio">En ${esc(current.mesLabel)} todavía no etiquetaste ningún gasto.</p>`}
+    ${d.ant.length ? `<h3 class="ca-h">Meses anteriores</h3><div class="ca-tw"><table class="ca-t" id="etq-ant" aria-label="Etiquetas de meses anteriores"><thead><tr><th>Etiqueta</th><th>Meses</th><th>Total</th></tr></thead>
+      <tbody>${d.ant.map(o=>`<tr data-etq-ant="${esc(o.e)}"><td>#${esc(o.e)}<small>${o.n} ${o.n===1?'movimiento':'movimientos'}</small></td><td>${o.meses.length}</td><td>${money(o.t)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
+    actions:[{label:'Listo',primary:true,fn:()=>{}}]});
+  const f=sheetActual?.form; if(!f) return;
+  f.querySelectorAll('[data-etq-ver]').forEach(b=>b.onclick=e=>{ e.preventDefault(); ui.movQ='#'+b.dataset.etqVer; ui.movCat=''; ui.tab='movimientos'; closeSheet(); render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=ui.movQ; q.scrollIntoView({block:'center'}); } });
+}
 function movCampos(pref=''){
   const at=movAtajos();
   return `${at.length?`<div class="atajos" role="group" aria-label="Gastos frecuentes">${at.map((o,i)=>`<button type="button" class="atajo" data-act="mov-atajo" data-i="${i}" title="${esc(o.d)} · ${cat(o.c).label}${o.m?` · ${money(o.m)}`:''}">${esc(o.d)}</button>`).join('')}</div>`:''}
-      <div class="field full"><label>Descripción</label><input class="inp" name="desc" placeholder="Ej: Supermercado" maxlength="80" list="${pref}mov-sugs" autocomplete="off"><datalist id="${pref}mov-sugs">${movSugs().map(d=>`<option value="${esc(d)}"></option>`).join('')}</datalist></div>
+      <div class="field full"><label>Descripción</label><input class="inp" name="desc" placeholder="Ej: Supermercado #vacaciones" maxlength="120" list="${pref}mov-sugs" autocomplete="off"><datalist id="${pref}mov-sugs">${movSugs().map(d=>`<option value="${esc(d)}"></option>`).join('')}</datalist></div>
       <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" placeholder="$ 0"></div>
       <div class="field"><label>Categoría</label><select class="inp" name="categoria">${catOptions('comida')}</select></div>
       <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div>`;
@@ -4206,8 +4296,9 @@ function catDeDesc(form){
 }
 async function registrarMov(form){
   const fd=new FormData(form);
-  const desc=String(fd.get('desc')||'').trim(), fecha=String(fd.get('fecha')||''), errores={}, avisos={};
-  if(!desc) errores.desc='Escribí qué compraste o pagaste';
+  const sep=separarEtq(fd.get('desc')), desc=sep.desc, fecha=String(fd.get('fecha')||''), errores={}, avisos={};
+  if(!desc) errores.desc = sep.n ? 'Escribí qué compraste, además de la etiqueta' : 'Escribí qué compraste o pagaste';
+  else if(sep.n>ETQ_MAX) errores.desc=`Hasta ${ETQ_MAX} etiquetas por gasto`;
   const monto=montoCampo(fd,'monto',errores,true);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || isNaN(new Date(fecha+'T12:00:00'))) errores.fecha='Elegí una fecha';
   if(monto!==''){ const ing=totals().ingresos; if(ing>0 && monto>ing) avisos.monto=`Es más que todos los ingresos del mes (${money(ing)}). ¿Está bien?`; }
@@ -4215,9 +4306,9 @@ async function registrarMov(form){
   if(!errores.fecha && mm>=0 && (+fecha.slice(0,4)!==yy || +fecha.slice(5,7)-1!==mm)) avisos.fecha=`Esta fecha no es de ${current.mesLabel}. ¿La registrás igual en este mes?`;
   if(!validarForm(form, errores, avisos)) return false;
   const cat0=CATS[fd.get('categoria')]?fd.get('categoria'):'otros', antes=totals().porCat[cat0]||0;
-  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now()});
+  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now(), ...(sep.etq.length?{etq:sep.etq}:{})});
   await saveAll(); await recordarMov(desc, cat0, Number(monto));
-  return {msg:'Gasto registrado'+presCruce(cat0, antes, antes+Number(monto))};
+  return {msg:'Gasto registrado'+(sep.etq.length?' · '+etqTxt(sep.etq):'')+presCruce(cat0, antes, antes+Number(monto))};
 }
 function sheetMov(){
   openSheet({title:'Gasto en efectivo', body:`<p class="sheet-note">Gastos corrientes de ${esc(current.mesLabel)}: lo que pagás en efectivo o con débito. Lo de la tarjeta de crédito llega con el resumen.</p><div class="fields mov-sheet">${movCampos('s-')}</div>`,
@@ -4228,7 +4319,8 @@ function sheetMov(){
 }
 function movFiltrados(){
   const q=normTxt(ui.movQ);
-  return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!q || normTxt(m.desc).includes(q) || normTxt(cat(m.categoria).label).includes(q) || String(m.monto).includes(q.replace(/\./g,''))));
+  if(q.startsWith('#')){ const e=normEtq(q); return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!e || etqDe(m).includes(e))); }
+  return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!q || normTxt(m.desc).includes(q) || normTxt(cat(m.categoria).label).includes(q) || etqDe(m).some(e=>e.includes(q)) || String(m.monto).includes(q.replace(/\./g,''))));
 }
 function viewMov(t){
   const byDay={}, filt=movFiltrados(), hayFiltro=!!(ui.movQ.trim()||ui.movCat), totF=filt.reduce((a,m)=>a+(Number(m.monto)||0),0);
@@ -4245,11 +4337,12 @@ function viewMov(t){
     <div class="card-h"><h2>Movimientos</h2><span class="sub">${hayFiltro?`${filt.length} de ${current.movimientos.length} · ${money(totF)}`:`${current.movimientos.length} · ${money(t.variables)}`}</span></div>
     ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
       <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
+    ${(l=>l.length?`<div class="etq-chips" role="group" aria-label="Filtrar por etiqueta" data-key="etq-chips">${l.map(e=>`<button type="button" data-act="mov-etq" data-etq="${esc(e)}" aria-pressed="${normTxt(ui.movQ)==='#'+e}">#${esc(e)}</button>`).join('')}<button type="button" class="link" data-act="etiquetas">Ver por etiqueta</button></div>`:'')(etqData().mes.map(o=>o.e))}
     ${current.movimientos.length && !current.movimientos.some(m=>adjDe(m).length) ? `<p class="mov-pista" data-key="mov-pista">Tocá un movimiento para guardar la foto del ticket.</p>` : ''}
     ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
       return `<div class="day-h" data-key="d-${d}"><span>${fmtFecha(d)}</span><span>${money(tot)}</span></div>`+
-      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
+      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${etqDe(m).map(e=>`<span class="tag etq"><span class="sr-only">Etiqueta </span>#${esc(e)}</span>`).join('')}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
         <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
     }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
@@ -5095,7 +5188,7 @@ function sheetCerrar(){
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(), facturas:factDelMes(), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
+          adjuntos:adjDelMes(), facturas:factDelMes(), ...(Object.keys(etqDelMes()).length?{etq:etqDelMes()}:{}), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; cob.pend.forEach(o=>{ current.ingresos[o.id]={real:'',cobrado:false,cobros:o.l}; cobFin(o.id); }); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
@@ -5327,6 +5420,7 @@ const MENU = {
   consres(){ sheetConsRes(); },
   consanual(){ sheetConsAnual(); },
   anual(){ sheetAnual(); },
+  etiquetas(){ sheetEtiquetas(); },
   ahorrotend(){ sheetAhorroTend(); },
   reales(){ sheetReales(); },
   simular(){ sheetSimular(); },
@@ -5342,7 +5436,7 @@ const MENU = {
     const rows=[['Tipo','Ítem','Categoría','Fecha','Estimado','Real','Estado']];
     config.ingresos.forEach(x=>{const s=current.ingresos[x.id], l=cobrosDe(s); if(l.length){ l.forEach(c=>rows.push(['Ingreso',x.nombre+(c.desc?' · '+c.desc:'')+(c.quien?' · '+cobQuien(c):''),'',c.fecha,'',c.monto,c.pend?'Pendiente':'Cobrado'])); return; } rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
     gastosDelMes().forEach(x=>{const s=current.gastos[x.id]; rows.push(['Gasto fijo',x.nombre,cat(x.categoria).label,x.vence?`día ${x.vence}`:'',x.estimado,s.real,s.pagado?'Pagado':'Pendiente']);});
-    current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc,cat(m.categoria).label,m.fecha,'',m.monto,'']));
+    current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc+(etqDe(m).length?' '+etqTxt(etqDe(m)):''),cat(m.categoria).label,m.fecha,'',m.monto,'']));
     download(`${current.mesLabel.replace(/\s+/g,'-')}.csv`, '﻿'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
     toast('CSV descargado (abre en Excel)');
   },
@@ -5514,6 +5608,7 @@ function sheetMenu(){
     it('consres','cruz','Resultado del consultorio',(l=>{ const s=consResStats(l); return `Este mes ${conSigno(l[0].res)}`+(s.prom!=null?` · promedio ${conSigno(s.prom)}`:' · mes a mes'); })(consResMeses()))+
     it('consanual','table','Resumen anual del consultorio',(d=>`${d.y}: resultado ${conSigno(d.tot.res)} · CSV para el contador`)(consAnualData(parseMes(current.mesLabel)[1])))+
     it('anual','table','Resumen anual',(d=>`${d.y}: ahorro ${conSigno(d.tot.ahorro)}`+(d.mejor?` · mejor mes ${d.mejor.nombre.toLowerCase()}`:''))(anualData(parseMes(current.mesLabel)[1])))+
+    it('etiquetas','etq','Etiquetas',(l=>l.length?`Este mes: ${l.slice(0,3).map(e=>'#'+esc(e)).join(' ')}${l.length>3?' y más':''}`:'Juntá gastos de distintas categorías (#vacaciones)')(etqData().mes.map(o=>o.e)))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
     it('reales','pace','Valores reales',(d=>d.base?`En pesos de ${esc(d.base.mes)} según ${esc(idxNombre())}`:'Tu ahorro sin la inflación, con un índice que cargás vos')(realData()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
@@ -5649,7 +5744,7 @@ function informeHTML(){
   const t=totals(), M=moneyReal, row=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
   const fijos=gastosDelMes().map(x=>{ const st=current.gastos[x.id]; return row([esc(x.nombre), cat(x.categoria).label, x.vence?`día ${esc(String(x.vence))}`:'—', M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.pagado?('Pagado'+(st.fechaPago?' el '+fechaCorta(st.fechaPago):'')):(sumaParciales(st)>0?`Parcial: ${M(sumaParciales(st))}`:'Pendiente')]); }).join('');
   const ings=config.ingresos.filter(x=>!ingOculto(x)).map(x=>{ const st=current.ingresos[x.id], l=cobrosDe(st); if(l.length) return l.map(c=>row([`${esc(x.nombre)}${c.desc?' · '+esc(c.desc):''}${c.quien?' · '+esc(cobQuien(c)):''}${c.fecha?' ('+fechaCorta(c.fecha)+')':''}`, '—', M(c.monto), c.pend?'Falta cobrar':'Cobrado'])).join(''); return row([esc(x.nombre), M(x.estimado), st.real!==''&&st.real!=null?M(st.real):'—', st.cobrado?'Cobrado':'Pendiente']); }).join('');
-  const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc), cat(m.categoria).label, M(m.monto)])).join('');
+  const movs=[...current.movimientos].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(m=>row([esc(fechaCorta(m.fecha)), esc(m.desc)+(etqDe(m).length?' '+esc(etqTxt(etqDe(m))):''), cat(m.categoria).label, M(m.monto)])).join('');
   const cats=Object.entries(t.porCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{ const tope=config.presupuestos?.[k]; return row([cat(k).label, M(v), t.gastos?Math.round(v/t.gastos*100)+' %':'—', tope?`${M(tope)} (${Math.round(v/tope*100)} %)`:'—']); }).join('');
   return `<h1>Informe de ${esc(current.mesLabel)}</h1><p class="inf-sub">Control Mensual · generado el ${new Date().toLocaleDateString('es-AR')}</p>
     <div class="inf-res"><div><span>Ingresos</span><b>${M(t.ingresos)}</b></div><div><span>Gastos fijos</span><b>${M(t.fijos)}</b></div><div><span>Gastos variables</span><b>${M(t.variables)}</b></div><div><span>${t.real!=null?'Ahorro real':'Ahorro'}</span><b>${M(t.real!=null?t.real:t.ahorro)}</b><small>${t.real!=null?`proyectado ${M(t.ahorro)}`:`${(t.tasa*100).toFixed(1)} % de los ingresos`}</small></div></div>
@@ -5722,8 +5817,10 @@ document.addEventListener('click', async e=>{
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
     case 'mov-ver': sheetMovDet(id); break;
+    case 'mov-etq': { const q='#'+el.dataset.etq; ui.movQ = normTxt(ui.movQ)===q ? '' : q; render(); { const i=document.getElementById('mov-buscar'); if(i) i.value=ui.movQ; } document.querySelector(`[data-act=mov-etq][data-etq="${el.dataset.etq}"]`)?.focus({preventScroll:true}); break; }
+    case 'etiquetas': sheetEtiquetas(); break;
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
-      const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now()};
+      const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now(), ...(etqDe(m).length?{etq:etqDe(m).slice()}:{})};
       current.movimientos.push(n); await saveAll(); render();
       toast(`Repetido: ${m.desc} · ${money(m.monto)}`, async()=>{ if(current!==cur){ toast('Ya no se puede deshacer: el mes cambió'); return; } current.movimientos=current.movimientos.filter(x=>x!==n); await saveAll(); render(); });
       break; }

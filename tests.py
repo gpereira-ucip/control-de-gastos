@@ -8,6 +8,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.24) etiquetas (`etiquetas`): limpieza, # en la descripción, hoja del movimiento, filtro, Repetir, hoja «Etiquetas», cierre, CSV
   - (v4.20) resumen anual del consultorio (`consanual`): 12 meses del año, mes repetido, aprox., totales, por quién paga, CSV con coma
     decimal y descarga, años, menú, desde «Resultado del consultorio», ocultar montos; 390/1280 claro/oscuro
   - (v4.19) resultado del consultorio mes a mes (`consres`): cálculo con meses nuevos (detalle.amb) y viejos (aprox.), promedio, mejor
@@ -4570,6 +4571,126 @@ def anual(b):
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
 
+def etiquetas(b):
+    """(v4.24, ítem 62) Etiquetas libres en los movimientos: campo opcional etq, limpieza, # en la descripción, hoja del movimiento,
+    filtro, «Repetir», hoja «Etiquetas», cierre (detalle.etq), CSV, respaldo; 390/1280 claro/oscuro."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    filas = lambda page: page.evaluate("[...document.querySelectorAll('#app .row[data-key^=m-]')].map(e=>e.dataset.key.slice(2))")
+    movs = [{'id': 'm1', 'desc': 'Hotel de prueba', 'monto': 300000, 'categoria': 'hogar', 'fecha': '2026-11-03', 'ts': 1, 'etq': ['#Vacaciones', 'vacaciones', 'Año nuevo!', '', 7, 'b', 'c', 'd', 'e']},
+            {'id': 'm2', 'desc': 'Cena de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-11-04', 'ts': 2, 'etq': ['vacaciones']},
+            {'id': 'm3', 'desc': 'Juguete de prueba', 'monto': 20000, 'categoria': 'ocio', 'fecha': '2026-11-05', 'ts': 3, 'etq': ['regalos']},
+            {'id': 'm4', 'desc': 'Súper de prueba', 'monto': 30000, 'categoria': 'comida', 'fecha': '2026-11-06', 'ts': 4, 'etq': 'no es lista'},
+            {'id': 'm5', 'desc': 'Nafta de prueba', 'monto': 10000, 'categoria': 'transporte', 'fecha': '2026-11-07', 'ts': 5, 'etq': ['###', '']}]
+    hs = [{'mesLabel': 'Octubre 2026', 'ingresos': 900000, 'gastos': 500000, 'ahorro': 400000, 'guardado': '2026-11-01T10:00:00Z', 'detalle': {'porCat': {'comida': 1}, 'etq': {'regalos': {'t': 15000, 'n': 2, 'porCat': {'ocio': 15000}}, 'cumple': {'t': 8000, 'n': 1, 'porCat': {}}}}},
+          {'mesLabel': 'Octubre 2026', 'ingresos': 1, 'gastos': 1, 'ahorro': 0, 'guardado': '2026-10-01T10:00:00Z', 'detalle': {'etq': {'regalos': {'t': 999999, 'n': 9}}}},
+          {'mesLabel': 'Septiembre 2026', 'ingresos': 900000, 'gastos': 500000, 'ahorro': 400000, 'guardado': '2026-10-01T10:00:00Z', 'detalle': {'etq': {'regalos': {'t': 5000, 'n': 1}, 'roto': 'x', 'cero': {'t': 0}}}},
+          {'mesLabel': 'Agosto 2026', 'ingresos': 900000, 'gastos': 500000, 'ahorro': 400000, 'guardado': '2026-09-01T10:00:00Z'}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': [], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': hs, 'meta': {'schemaVersion': 5, 'appVersion': '4.23', 'vistoNovedades': ['4.23'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    print('\n== Etiquetas (v4.24): limpieza y cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    ms = {m['id']: m for m in page.evaluate('current.movimientos')}
+    check(ms['m1'].get('etq') == ['vacaciones', 'anonuevo', 'b', 'c', 'd'], f"limpieza: sin #, tildes ni repetidas, hasta 5 {ms['m1'].get('etq')}")
+    check('etq' not in ms['m4'] and 'etq' not in ms['m5'] and ms['m2']['etq'] == ['vacaciones'], 'lo que no es lista o queda vacío se borra')
+    check(page.evaluate("separarEtq('Cena  #Vacaciones con #Amigos_2 ')") == {'desc': 'Cena con', 'etq': ['vacaciones', 'amigos_2'], 'n': 2}, 'separar las etiquetas de la descripción')
+    check(page.evaluate("separarEtq('Pago C#1 y #')")['desc'] == 'Pago C#1 y #' and page.evaluate("separarEtq('Pago C#1 y #')")['etq'] == [], 'un # pegado a otra palabra o suelto no es etiqueta')
+    d = page.evaluate('etqData()')
+    g = {o['e']: o for o in d['mes']}
+    check(list(g)[0] == 'vacaciones' and g['vacaciones']['t'] == 350000 and g['vacaciones']['n'] == 2 and [c['k'] for c in g['vacaciones']['cats']] == ['hogar', 'comida'], f'del mes: total y categorías cruzadas {g["vacaciones"]}')
+    check(abs(g['vacaciones']['pct'] - 350000 / 410000 * 100) < 1e-9 and d['sinEtq'] == 2, '% de lo variable y movimientos sin etiqueta')
+    ant = {o['e']: o for o in d['ant']}
+    check(set(ant) == {'regalos', 'cumple'} and ant['regalos']['t'] == 20000 and ant['regalos']['meses'] == ['Octubre 2026', 'Septiembre 2026'] and ant['regalos']['n'] == 3, f'meses anteriores sin el mes repetido ni lo roto {d["ant"]}')
+    check(page.evaluate('etqConocidas()')[:2] == ['regalos', 'vacaciones'], 'sugerencias: las más usadas primero')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'etiquetas {w} {theme}'
+        print(f'\n== Etiquetas (v4.24) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-form')
+        check(page.locator('#app [data-key=m-m1] .tag.etq').count() == 5 and '#vacaciones' in txt(page, '#app [data-key=m-m2]'), f'{label}: etiquetas en la fila')
+        chips = page.evaluate("[...document.querySelectorAll('.etq-chips [data-etq]')].map(b=>b.dataset.etq)")
+        check(chips[:1] == ['vacaciones'] and 'regalos' in chips, f'{label}: botones de etiquetas del mes {chips}')
+        page.fill('#mov-form [name=desc]', '#solo'); page.fill('#mov-form [name=monto]', '1000'); page.click('#mov-form button.btn'); page.wait_for_timeout(200)
+        check(page.get_attribute('#mov-form [name=desc]', 'aria-invalid') == 'true' and 'además de la etiqueta' in txt(page, '#mov-form') and len(get(page, 'current')['movimientos']) == 5, f'{label}: solo etiqueta no guarda')
+        page.fill('#mov-form [name=desc]', 'Helado #Vacaciones #postres'); page.fill('#mov-form [name=monto]', '8000'); page.click('#mov-form button.btn'); page.wait_for_timeout(300)
+        n = get(page, 'current')['movimientos'][-1]
+        check(n['desc'] == 'Helado' and n['etq'] == ['vacaciones', 'postres'] and '#vacaciones #postres' in txt(page, '#toast'), f'{label}: # en la descripción {n}')
+        check(get(page, 'meta')['movRec'][0]['d'] == 'Helado', f'{label}: el gasto frecuente se recuerda sin las etiquetas')
+        page.click('.etq-chips [data-etq=vacaciones]'); page.wait_for_timeout(200)
+        check(sorted(filas(page)) == sorted(['m1', 'm2', n['id']]) and page.input_value('#mov-buscar') == '#vacaciones' and page.get_attribute('.etq-chips [data-etq=vacaciones]', 'aria-pressed') == 'true', f'{label}: tocar la etiqueta filtra {filas(page)}')
+        check('3 de 6' in txt(page, '#app .card:has(#mov-buscar) .card-h') and '$ 358.000' in txt(page, '#app .card:has(#mov-buscar) .card-h'), f'{label}: total de la etiqueta')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v424-mov-{w}-{theme}.png'), full_page=True)
+        page.click('.etq-chips [data-etq=vacaciones]'); page.wait_for_timeout(200)
+        check(len(filas(page)) == 6 and page.input_value('#mov-buscar') == '', f'{label}: tocarla de nuevo saca el filtro')
+        page.fill('#mov-buscar', 'regal'); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        check(filas(page) == ['m3'], f'{label}: la búsqueda también encuentra etiquetas')
+        page.fill('#mov-buscar', ''); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        # hoja del movimiento
+        page.click('#app [data-key=m-m4] .row-main'); page.wait_for_selector('.sheet #etq-inp')
+        check(page.input_value('#etq-inp') == '' and page.locator('.sheet [data-etq-add]').count() >= 3, f'{label}: campo vacío y sugerencias')
+        page.click('.sheet [data-etq-add=vacaciones]'); page.wait_for_timeout(100)
+        check(page.input_value('#etq-inp') == '#vacaciones' and page.locator('.sheet [data-etq-add=vacaciones]').count() == 0, f'{label}: sugerencia agregada')
+        page.fill('#etq-inp', '#a #b #c #d #e #f'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet').count() == 1 and page.get_attribute('#etq-inp', 'aria-invalid') == 'true' and 'Hasta 5' in txt(page, '.sheet'), f'{label}: más de 5 no guarda')
+        page.fill('#etq-inp', '#ok #!!'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(200)
+        check(page.locator('.sheet').count() == 1 and 'Usá letras' in txt(page, '.sheet'), f'{label}: etiqueta sin letras no guarda')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v424-hoja-{w}-{theme}.png'))
+        page.fill('#etq-inp', '#Súper, #vacaciones'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        m4 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm4'][0]
+        check(page.locator('.sheet').count() == 0 and m4.get('etq') == ['super', 'vacaciones'] and 'Etiquetas: #super #vacaciones' in txt(page, '#toast'), f'{label}: guarda con Listo {m4}')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        m4 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm4'][0]
+        check('etq' not in m4, f'{label}: Deshacer')
+        page.click('#app [data-key=m-m2] .row-main'); page.wait_for_selector('.sheet #etq-inp'); page.fill('#etq-inp', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check('etq' not in [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm2'][0] and 'quitadas' in txt(page, '#toast'), f'{label}: vaciar las quita')
+        # repetir
+        page.click('[data-act=rep-mov][data-id=m3]'); page.wait_for_timeout(300)
+        check(get(page, 'current')['movimientos'][-1].get('etq') == ['regalos'], f'{label}: «Repetir» copia las etiquetas')
+        # hoja Etiquetas
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=etiquetas]')
+        mi = txt(page, '.sheet [data-run=etiquetas]'); check('Etiquetas' in mi and '#vacaciones' in mi, f'{label}: ítem del menú «{mi}»')
+        page.click('.sheet [data-run=etiquetas]'); page.wait_for_selector('.sheet #etq-mes')
+        check(page.locator('.sheet [data-etq-g]').count() == 7 and '$ 308.000' in txt(page, '[data-etq-g=vacaciones]') and page.locator('[data-etq-g=vacaciones] [data-etq-cat]').count() == 2, f'{label}: grupos con categorías')
+        check(page.locator('#etq-ant tbody tr').count() == 2 and '$ 20.000' in txt(page, '[data-etq-ant=regalos]') and page.locator('#etq-sin').count() == 1, f'{label}: meses anteriores y sin etiqueta')
+        sw = page.evaluate("(e=>[e.scrollWidth,e.clientWidth])(document.querySelector('.sheet'))"); check(sw[0] <= sw[1], f'{label}: la hoja entra {sw}')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en Etiquetas {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v424-etq-{w}-{theme}.png'), full_page=True)
+        page.click('[data-etq-ver=regalos]'); page.wait_for_timeout(300)
+        check(page.locator('.sheet').count() == 0 and page.evaluate('ui.tab') == 'movimientos' and page.input_value('#mov-buscar') == '#regalos' and len(filas(page)) == 2, f'{label}: «Ver los movimientos» filtra {page.locator(".sheet").count()} {page.evaluate("ui.tab")} {filas(page)}')
+        # CSV
+        with page.expect_download() as dl: page.evaluate('MENU.csv()')
+        csv = pathlib.Path(dl.value.path()).read_text(encoding='utf-8-sig')
+        check('"Hotel de prueba #vacaciones #anonuevo #b #c #d"' in csv, f'{label}: el CSV lleva las etiquetas')
+        # recarga y cierre
+        page.reload(); page.wait_for_selector('.hero')
+        check(get(page, 'current')['movimientos'][0]['etq'][0] == 'vacaciones', f'{label}: quedan al recargar')
+        if w == 390 and theme == 'light':
+            page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+            h0 = get(page, 'history')[0]
+            e = h0['detalle'].get('etq', {})
+            check(h0['mesLabel'] == 'Noviembre 2026' and e.get('vacaciones', {}).get('t') == 308000 and e['vacaciones']['porCat'] == {'hogar': 300000, 'comida': 8000} and e['regalos']['n'] == 2, f'{label}: el cierre guarda detalle.etq {e}')
+            check(get(page, 'current')['movimientos'] == [] and page.evaluate("etqAnteriores()[0].e") == 'vacaciones', f'{label}: mes nuevo vacío y la etiqueta pasa a «Meses anteriores»')
+            page.evaluate('MENU.etiquetas()'); page.wait_for_selector('.sheet #etq-ant')
+            check(page.locator('#etq-mes-vacio').count() == 1, f'{label}: aviso del mes sin etiquetas')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+    print('\n== Etiquetas (v4.24): sin ninguna')
+    s2 = {**seed, 'current': {**seed['current'], 'movimientos': [movs[4]]}, 'history': []}
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha=F)
+    page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-form')
+    check(page.locator('.etq-chips').count() == 0, 'sin etiquetas no hay botones')
+    page.evaluate('MENU.etiquetas()'); page.wait_for_selector('.sheet #etq-vacio'); check(True, 'hoja con explicación cuando no hay')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+
 def primera_vez(b):
     print('\n== Primera vez (sin datos)')
     ctx, page, errs = new_page(b, 390, 844, seed={})
@@ -4589,7 +4710,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
