@@ -8,6 +8,7 @@ Abre el archivo local (file://), en 390x844 y 1280x900, claro y oscuro, y verifi
   - recorrer pestañas, tildar un pago, cargar un movimiento, cerrar un mes
   - migración: datos con formato v1.0 (sin esquema) se leen sin perder nada
   - novedades / versión
+  - (v4.25) medio de pago (`medios`): limpieza, alta, fila, recuadro de tarjeta, búsqueda, hoja con Deshacer, Repetir, cierre, CSV
   - (v4.24) etiquetas (`etiquetas`): limpieza, # en la descripción, hoja del movimiento, filtro, Repetir, hoja «Etiquetas», cierre, CSV
   - (v4.20) resumen anual del consultorio (`consanual`): 12 meses del año, mes repetido, aprox., totales, por quién paga, CSV con coma
     decimal y descarga, años, menú, desde «Resultado del consultorio», ocultar montos; 390/1280 claro/oscuro
@@ -4702,6 +4703,100 @@ def primera_vez(b):
     check(not errs, f'sin errores {errs}')
     ctx.close()
 
+def medios(b):
+    """(v4.25, ítem 63 primera parte) Medio de pago en los movimientos: campo opcional medio, limpieza, alta con medio, fila con la
+    tarjeta, recuadro «Con tarjeta de crédito», búsqueda, hoja del movimiento con Deshacer, «Repetir», cierre (detalle.medios), CSV,
+    totales sin cambios; 390/1280 claro/oscuro."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    filas = lambda page: page.evaluate("[...document.querySelectorAll('#app .row[data-key^=m-]')].map(e=>e.dataset.key.slice(2))")
+    movs = [{'id': 'm1', 'desc': 'Hotel de prueba', 'monto': 300000, 'categoria': 'hogar', 'fecha': '2026-11-03', 'ts': 1, 'medio': ' Visa-Nacion '},
+            {'id': 'm2', 'desc': 'Cena de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-11-04', 'ts': 2, 'medio': 'mc-ciudad'},
+            {'id': 'm3', 'desc': 'Kiosco de prueba', 'monto': 2000, 'categoria': 'comida', 'fecha': '2026-11-05', 'ts': 3, 'medio': 'efectivo'},
+            {'id': 'm4', 'desc': 'Súper de prueba', 'monto': 30000, 'categoria': 'comida', 'fecha': '2026-11-06', 'ts': 4, 'medio': 'bitcoin'},
+            {'id': 'm5', 'desc': 'Nafta de prueba', 'monto': 10000, 'categoria': 'transporte', 'fecha': '2026-11-07', 'ts': 5, 'medio': 7},
+            {'id': 'm6', 'desc': 'Farmacia de prueba', 'monto': 8000, 'categoria': 'salud', 'fecha': '2026-11-08', 'ts': 6, 'medio': 'toString'}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}], 'gastos': [], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.24', 'vistoNovedades': ['4.24'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    print('\n== Medio de pago (v4.25): limpieza y cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    ms = {m['id']: m for m in page.evaluate('current.movimientos')}
+    check(ms['m1'].get('medio') == 'visa-nacion' and ms['m2']['medio'] == 'mc-ciudad' and ms['m3']['medio'] == 'efectivo', f"limpieza: minúsculas y sin espacios {ms['m1'].get('medio')}")
+    check(all('medio' not in ms[k] for k in ('m4', 'm5', 'm6')), 'lo desconocido, lo que no es texto y las claves heredadas se borran')
+    d = page.evaluate('tarjetaDelMes()')
+    check(d['t'] == 350000 and d['n'] == 2 and [o['k'] for o in d['por']] == ['visa-nacion', 'mc-ciudad'], f'con tarjeta: total y por tarjeta {d}')
+    check(page.evaluate('totals().variables') == 400000, 'los totales no cambian (lo de tarjeta sigue sumando en el mes)')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'medios {w} {theme}'
+        print(f'\n== Medio de pago (v4.25) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-form')
+        check('Visa Nación' in txt(page, '#app [data-key=m-m1] .tag.medio') and page.locator('#app [data-key=m-m1] .tag.medio svg').count() == 1, f'{label}: la tarjeta en la fila')
+        check('Efectivo' in txt(page, '#app [data-key=m-m3] .tag.medio') and page.locator('#app [data-key=m-m4] .tag.medio').count() == 0, f'{label}: contado sin ícono; sin medio, sin etiqueta')
+        box = txt(page, '#mov-tarj')
+        check('$ 350.000' in box and '2 gastos' in box and 'Visa Nación: $ 300.000' in box and 'Mastercard Ciudad: $ 50.000' in box, f'{label}: recuadro con tarjeta {box}')
+        page.fill('#mov-form [name=desc]', 'Zapatillas de prueba'); page.fill('#mov-form [name=monto]', '90000'); page.select_option('#mov-form [name=medio]', 'mc-nacion')
+        page.click('#mov-form button.btn'); page.wait_for_timeout(300)
+        n = get(page, 'current')['movimientos'][-1]
+        check(n['desc'] == 'Zapatillas de prueba' and n['medio'] == 'mc-nacion' and 'Mastercard Nación' in txt(page, '#toast'), f'{label}: alta con medio {n}')
+        check(page.input_value('#mov-form [name=medio]') == '', f'{label}: el formulario vuelve a «Sin indicar»')
+        check('$ 440.000' in txt(page, '#mov-tarj') and 'Mastercard Nación: $ 90.000' in txt(page, '#mov-tarj'), f'{label}: el recuadro se actualiza')
+        page.fill('#mov-form [name=desc]', 'Pan de prueba'); page.fill('#mov-form [name=monto]', '1500'); page.click('#mov-form button.btn'); page.wait_for_timeout(300)
+        check('medio' not in get(page, 'current')['movimientos'][-1], f'{label}: sin indicar no guarda el campo')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v425-mov-{w}-{theme}.png'), full_page=True)
+        page.fill('#mov-buscar', 'visa'); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        check(filas(page) == ['m1'], f'{label}: buscar «visa» {filas(page)}')
+        page.fill('#mov-buscar', 'tarjeta'); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        check(sorted(filas(page)) == sorted(['m1', 'm2', n['id']]), f'{label}: buscar «tarjeta» {filas(page)}')
+        page.fill('#mov-buscar', ''); page.dispatch_event('#mov-buscar', 'input'); page.wait_for_timeout(150)
+        # hoja del movimiento
+        page.click('#app [data-key=m-m4] .row-main'); page.wait_for_selector('.sheet #medio-inp')
+        check(page.input_value('#medio-inp') == '', f'{label}: hoja sin medio')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en la hoja {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v425-hoja-{w}-{theme}.png'))
+        page.select_option('#medio-inp', 'visa-ciudad'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        m4 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm4'][0]
+        check(page.locator('.sheet').count() == 0 and m4.get('medio') == 'visa-ciudad' and 'Medio de pago: Visa Ciudad' in txt(page, '#toast'), f'{label}: guarda con Listo {m4}')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        m4 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm4'][0]
+        check('medio' not in m4, f'{label}: Deshacer lo saca {m4}')
+        page.click('#app [data-key=m-m1] .row-main'); page.wait_for_selector('.sheet #medio-inp')
+        check(page.input_value('#medio-inp') == 'visa-nacion', f'{label}: la hoja muestra el medio')
+        page.fill('#etq-inp', '#viaje'); page.select_option('#medio-inp', ''); page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        m1 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm1'][0]
+        check('medio' not in m1 and m1.get('etq') == ['viaje'] and 'Medio de pago quitado · Etiquetas: #viaje' in txt(page, '#toast'), f'{label}: medio y etiquetas juntos {m1}')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        m1 = [m for m in get(page, 'current')['movimientos'] if m['id'] == 'm1'][0]
+        check(m1.get('medio') == 'visa-nacion' and 'etq' not in m1, f'{label}: Deshacer vuelve las dos cosas {m1}')
+        # repetir
+        page.click('#app [data-key=m-m2] [data-act=rep-mov]'); page.wait_for_timeout(300)
+        r = get(page, 'current')['movimientos'][-1]
+        check(r['desc'] == 'Cena de prueba' and r.get('medio') == 'mc-ciudad', f'{label}: «Repetir» copia el medio {r}')
+        page.reload(); page.wait_for_selector('.hero')
+        check(page.evaluate("current.movimientos.find(m=>m.id==='m1').medio") == 'visa-nacion', f'{label}: queda guardado al recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+    print('\n== Medio de pago (v4.25): CSV y cierre')
+    ctx, page, errs = new_page(b, 1280, 900, seed=seed, fecha=F)
+    with page.expect_download() as dl: page.evaluate('MENU.csv()')
+    csv = pathlib.Path(dl.value.path()).read_text(encoding='utf-8-sig')
+    check('"Hotel de prueba (Visa Nación)"' in csv and '"Súper de prueba"' in csv, 'el CSV lleva el medio entre paréntesis')
+    det = page.evaluate("mediosDelMes()")
+    check(det == {'visa-nacion': {'t': 300000, 'n': 1}, 'mc-ciudad': {'t': 50000, 'n': 1}, 'efectivo': {'t': 2000, 'n': 1}}, f'para el cierre: {det}')
+    page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+    h0 = get(page, 'history')[0]
+    check(h0['mesLabel'] == 'Noviembre 2026' and h0['detalle'].get('medios') == det and h0['gastos'] == 400000, f"el cierre guarda detalle.medios y el total no cambia {h0['detalle'].get('medios')} {h0['gastos']}")
+    page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-form')
+    check(page.locator('#mov-tarj').count() == 0, 'mes nuevo sin recuadro de tarjeta')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -4710,7 +4805,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

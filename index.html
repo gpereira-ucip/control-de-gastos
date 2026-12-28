@@ -418,7 +418,7 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 @media (max-width:420px){.donut-wrap{flex-direction:column;align-items:stretch}.donut{margin:0 auto}}
 
 /* Movimientos form */
-.qa{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr auto;gap:8px}
+.qa{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr 1fr auto;gap:8px}
 @media (max-width:720px){.qa{grid-template-columns:1fr 1fr}.qa .full{grid-column:1/-1}}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{font-size:12px;font-weight:700;color:var(--muted)}
@@ -472,6 +472,10 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .etq-g .an-cats{margin-top:10px}
 .etq-g .link{margin-top:10px;font-size:13px}
 .mov-det{margin-bottom:12px}
+.tag.medio{gap:4px}.tag.medio svg{width:13px;height:13px}
+.mov-tarj{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:2px 0 10px;font-size:13px}
+.mov-tarj b{color:var(--primary)}.mov-tarj ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px}.mov-tarj li{color:var(--muted)}.mov-tarj li b{color:var(--text)}
+.mov-tarj small{display:block;color:var(--muted);font-size:12px;margin-top:6px}
 .summary-box{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .summary-box div{display:flex;justify-content:space-between}
 .summary-box b{font-weight:800}
@@ -833,8 +837,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.24';
+const VERSION = '4.25';
 const CHANGELOG = [
+  {v:'4.25', fecha:'28 dic 2026', items:[
+    'Medio de pago en los movimientos: al registrar un gasto elegí si fue en efectivo, débito, transferencia o con qué tarjeta de crédito (Mastercard o Visa del Nación o del Ciudad). También podés cambiarlo tocando el movimiento.',
+    'Lo pagado con tarjeta de crédito muestra la tarjeta en la fila, y arriba de «Movimientos» ves cuánto llevás con cada tarjeta este mes. Buscá «visa» o «tarjeta» para ver solo esos gastos.',
+    'Por ahora es solo una anotación: los totales del mes no cambian. Es el primer paso para que lo comprado con tarjeta vaya al resumen del mes siguiente y no se cuente dos veces.',
+  ]},
   {v:'4.24', fecha:'27 dic 2026', items:[
     'Etiquetas en los movimientos: escribí # en la descripción («Cena #vacaciones») y el gasto queda etiquetado. También podés agregarlas o cambiarlas tocando el movimiento.',
     'Sirven para juntar gastos de distintas categorías: en «Movimientos» tocá una etiqueta para ver solo esos gastos con su total, o buscá «#vacaciones».',
@@ -1892,7 +1901,7 @@ function normalize(){
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
   config.gastos.forEach(x=>{ current.gastos[x.id] ||= {real:'',pagado:false}; });
   Object.values(current.gastos).forEach(st=>{ limpiarPagos(st); limpiarAdj(st); limpiarFact(st); });
-  if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object'){ limpiarAdj(m); limpiarEtq(m); } });
+  if(Array.isArray(current.movimientos)) current.movimientos.forEach(m=>{ if(m && typeof m==='object'){ limpiarAdj(m); limpiarEtq(m); limpiarMedio(m); } });
   limpiarAhorro(current); limpiarSac(current);
   limpiarIndice(config);
   config.ingresos.forEach(x=>{ current.ingresos[x.id] ||= {real:'',cobrado:false}; limpiarDiaCobro(x); });
@@ -3203,16 +3212,18 @@ function sheetMovDet(id, foco){
   const m=current.movimientos.find(x=>x.id===id); if(!m) return;
   const sugs=etqConocidas().filter(e=>!etqDe(m).includes(e)).slice(0,8);
   openSheet({title:esc(m.desc), body:`<div class="summary-box mov-det"><div><span>Monto</span><b>${money(m.monto)}</b></div><div><span>Fecha</span><b>${esc(fmtFecha(m.fecha))}</b></div><div><span>Categoría</span><b>${esc(cat(m.categoria).label)}</b></div></div>
-    <div class="fields" style="margin:12px 0 4px"><div class="field full"><label>Etiquetas</label><input class="inp" name="etq" id="etq-inp" value="${esc(etqTxt(etqDe(m)))}" placeholder="#vacaciones #regalos" autocomplete="off" autocapitalize="none" maxlength="140" aria-describedby="etq-ayuda"><small class="etq-ayuda" id="etq-ayuda">Hasta ${ETQ_MAX}, separadas por espacio. Juntan gastos de distintas categorías. Se guardan con «Listo».</small>
+    <div class="fields" style="margin:12px 0 4px"><div class="field full"><label for="medio-inp">Medio de pago</label><select class="inp" name="medio" id="medio-inp">${medioOptions(medioDe(m))}</select></div><div class="field full"><label>Etiquetas</label><input class="inp" name="etq" id="etq-inp" value="${esc(etqTxt(etqDe(m)))}" placeholder="#vacaciones #regalos" autocomplete="off" autocapitalize="none" maxlength="140" aria-describedby="etq-ayuda"><small class="etq-ayuda" id="etq-ayuda">Hasta ${ETQ_MAX}, separadas por espacio. Juntan gastos de distintas categorías. Se guardan con «Listo».</small>
     ${sugs.length?`<div class="etq-sugs" role="group" aria-label="Agregar una etiqueta que ya usaste">${sugs.map(e=>`<button type="button" data-etq-add="${esc(e)}">+ #${esc(e)}</button>`).join('')}</div>`:''}</div></div>
     ${adjBloque({nombre:m.desc}, m, MOV_ADJ)}`, actions:[{label:'Listo',primary:true,fn:async(form,fd)=>{
       const mv=current.movimientos.find(x=>x.id===id); if(!mv) return;
       const tokens=String(fd.get('etq')||'').split(/[\s,;]+/).filter(Boolean), l=etqLista(tokens);
       if(tokens.length>ETQ_MAX){ validarForm(form,{etq:`Hasta ${ETQ_MAX} etiquetas`}); return false; }
       if(tokens.some(t=>!normEtq(t))){ validarForm(form,{etq:'Usá letras, números, - o _ (sin espacios dentro de una etiqueta)'}); return false; }
-      const antes=etqDe(mv).slice(); if(antes.join(' ')===l.join(' ')) return;
-      if(l.length) mv.etq=l; else delete mv.etq; await saveAll(); render();
-      toast(l.length?`Etiquetas: ${etqTxt(l)}`:'Etiquetas quitadas', async()=>{ const x=current.movimientos.find(q=>q.id===id); if(!x){ toast('Ya no se puede deshacer'); return; } if(antes.length) x.etq=antes; else delete x.etq; await saveAll(); render(); });
+      const antes=etqDe(mv).slice(), medAntes=medioDe(mv), med=Object.hasOwn(MEDIOS, String(fd.get('medio')||'')) ? String(fd.get('medio')) : '';
+      const cambiaEtq=antes.join(' ')!==l.join(' '), cambiaMed=med!==medAntes; if(!cambiaEtq && !cambiaMed) return;
+      if(l.length) mv.etq=l; else delete mv.etq; if(med) mv.medio=med; else delete mv.medio; await saveAll(); render();
+      const msg=[cambiaMed?(med?`Medio de pago: ${MEDIOS[med]}`:'Medio de pago quitado'):'', cambiaEtq?(l.length?`Etiquetas: ${etqTxt(l)}`:'Etiquetas quitadas'):''].filter(Boolean).join(' · ');
+      toast(msg, async()=>{ const x=current.movimientos.find(q=>q.id===id); if(!x){ toast('Ya no se puede deshacer'); return; } if(antes.length) x.etq=antes; else delete x.etq; if(medAntes) x.medio=medAntes; else delete x.medio; await saveAll(); render(); });
     }}]});
   const f=sheetActual?.form; if(!f) return; f.dataset.mov=id;
   f.querySelectorAll('[data-etq-add]').forEach(b=>b.onclick=e=>{ e.preventDefault(); const i=f.querySelector('#etq-inp'); const l=leerEtqInp(i.value); if(!l.includes(b.dataset.etqAdd)) i.value=(i.value.trim()+' #'+b.dataset.etqAdd).trim(); b.remove(); i.focus({preventScroll:true}); });
@@ -4232,6 +4243,23 @@ function separarEtq(txt){
   return {desc, etq:etqLista(crudas), n:crudas.length};
 }
 const etqTxt = l => l.map(e=>'#'+e).join(' ');
+/* ---------- Medio de pago de los movimientos (v4.25, ítem 63, primera parte) ----------
+   current.movimientos[].medio = 'efectivo' | 'debito' | 'transferencia' | 'mc-nacion' | 'visa-nacion' | 'mc-ciudad' | 'visa-ciudad' | 'tarjeta'
+   (opcional; sin cambio de esquema; las tarjetas usan las mismas claves que los resúmenes de DOC_GASTO). Por ahora solo se anota:
+   los totales no cambian (lo de tarjeta sigue sumando en el mes de la compra). limpiarMedio en normalize; «Repetir» lo copia;
+   el cierre guarda hist[].detalle.medios = {clave:{t,n}} si hay alguno. */
+const MEDIOS={efectivo:'Efectivo', debito:'Débito', transferencia:'Transferencia', 'mc-nacion':'Mastercard Nación', 'visa-nacion':'Visa Nación', 'mc-ciudad':'Mastercard Ciudad', 'visa-ciudad':'Visa Ciudad', tarjeta:'Otra tarjeta'};
+const MEDIOS_CONT=['efectivo','debito','transferencia'], MEDIOS_TARJ=['mc-nacion','visa-nacion','mc-ciudad','visa-ciudad','tarjeta'];
+const medioDe = m => (m && typeof m.medio==='string' && Object.hasOwn(MEDIOS, m.medio)) ? m.medio : '';
+const esTarjeta = m => MEDIOS_TARJ.includes(medioDe(m));
+const medioTxt = m => medioDe(m) ? MEDIOS[medioDe(m)] : '';
+function limpiarMedio(m){ if(!m || typeof m!=='object' || m.medio===undefined) return; const k=typeof m.medio==='string' ? m.medio.trim().toLowerCase() : ''; if(Object.hasOwn(MEDIOS, k)) m.medio=k; else delete m.medio; }
+function medioOptions(sel=''){ const o=k=>`<option value="${k}" ${k===sel?'selected':''}>${MEDIOS[k]}</option>`;
+  return `<option value="">Sin indicar</option><optgroup label="Contado">${MEDIOS_CONT.map(o).join('')}</optgroup><optgroup label="Tarjeta de crédito">${MEDIOS_TARJ.map(o).join('')}</optgroup>`; }
+function mediosDelMes(movs=current.movimientos){ const out={}; movs.forEach(m=>{ const k=medioDe(m); if(!k) return; const o=out[k] ||= {t:0, n:0}; o.t=r2(o.t+(Number(m.monto)||0)); o.n++; }); return out; }
+function tarjetaDelMes(movs=current.movimientos){ const d=mediosDelMes(movs.filter(esTarjeta));
+  const por=MEDIOS_TARJ.filter(k=>d[k]).map(k=>({k, label:MEDIOS[k], t:d[k].t, n:d[k].n}));
+  return {t:r2(por.reduce((a,o)=>a+o.t,0)), n:por.reduce((a,o)=>a+o.n,0), por}; }
 function etqDelMes(movs=current.movimientos){
   const out={};
   movs.forEach(m=>etqDe(m).forEach(e=>{ const o=out[e] ||= {t:0, n:0, porCat:{}}, v=Number(m.monto)||0; o.t=r2(o.t+v); o.n++; o.porCat[m.categoria]=r2((o.porCat[m.categoria]||0)+v); }));
@@ -4280,7 +4308,8 @@ function movCampos(pref=''){
       <div class="field full"><label>Descripción</label><input class="inp" name="desc" placeholder="Ej: Supermercado #vacaciones" maxlength="120" list="${pref}mov-sugs" autocomplete="off"><datalist id="${pref}mov-sugs">${movSugs().map(d=>`<option value="${esc(d)}"></option>`).join('')}</datalist></div>
       <div class="field"><label>Monto</label><input class="inp money" name="monto" inputmode="decimal" placeholder="$ 0"></div>
       <div class="field"><label>Categoría</label><select class="inp" name="categoria">${catOptions('comida')}</select></div>
-      <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div>`;
+      <div class="field"><label>Fecha</label><input class="inp" type="date" name="fecha" value="${todayISO()}"></div>
+      <div class="field"><label>Medio de pago</label><select class="inp" name="medio">${medioOptions()}</select></div>`;
 }
 function llenarAtajo(form, i){
   const o=movAtajos()[i]; if(!o || !form) return;
@@ -4306,12 +4335,13 @@ async function registrarMov(form){
   if(!errores.fecha && mm>=0 && (+fecha.slice(0,4)!==yy || +fecha.slice(5,7)-1!==mm)) avisos.fecha=`Esta fecha no es de ${current.mesLabel}. ¿La registrás igual en este mes?`;
   if(!validarForm(form, errores, avisos)) return false;
   const cat0=CATS[fd.get('categoria')]?fd.get('categoria'):'otros', antes=totals().porCat[cat0]||0;
-  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now(), ...(sep.etq.length?{etq:sep.etq}:{})});
+  const medio=Object.hasOwn(MEDIOS, String(fd.get('medio')||'')) ? String(fd.get('medio')) : '';
+  current.movimientos.push({id:uid(), desc, monto:Number(monto), categoria:cat0, fecha, ts:Date.now(), ...(sep.etq.length?{etq:sep.etq}:{}), ...(medio?{medio}:{})});
   await saveAll(); await recordarMov(desc, cat0, Number(monto));
-  return {msg:'Gasto registrado'+(sep.etq.length?' · '+etqTxt(sep.etq):'')+presCruce(cat0, antes, antes+Number(monto))};
+  return {msg:'Gasto registrado'+(medio?' · '+MEDIOS[medio]:'')+(sep.etq.length?' · '+etqTxt(sep.etq):'')+presCruce(cat0, antes, antes+Number(monto))};
 }
 function sheetMov(){
-  openSheet({title:'Gasto en efectivo', body:`<p class="sheet-note">Gastos corrientes de ${esc(current.mesLabel)}: lo que pagás en efectivo o con débito. Lo de la tarjeta de crédito llega con el resumen.</p><div class="fields mov-sheet">${movCampos('s-')}</div>`,
+  openSheet({title:'Gasto en efectivo', body:`<p class="sheet-note">Gastos corrientes de ${esc(current.mesLabel)}: lo que pagás en efectivo o con débito. Lo de la tarjeta de crédito llega con el resumen; si igual lo anotás acá, elegí la tarjeta en «Medio de pago».</p><div class="fields mov-sheet">${movCampos('s-')}</div>`,
     actions:[{label:'Cancelar',cls:'ghost',fn:()=>{}},{label:'Agregar',primary:true,fn:async(form)=>{ const r=await registrarMov(form); if(!r) return false; render(); toast(r.msg); }}]});
   const f=sheetActual?.form; if(!f) return;
   f.querySelectorAll('[data-act=mov-atajo]').forEach(b=>b.onclick=()=>llenarAtajo(f, Number(b.dataset.i)));
@@ -4320,7 +4350,7 @@ function sheetMov(){
 function movFiltrados(){
   const q=normTxt(ui.movQ);
   if(q.startsWith('#')){ const e=normEtq(q); return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!e || etqDe(m).includes(e))); }
-  return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!q || normTxt(m.desc).includes(q) || normTxt(cat(m.categoria).label).includes(q) || etqDe(m).some(e=>e.includes(q)) || String(m.monto).includes(q.replace(/\./g,''))));
+  return current.movimientos.filter(m=>(!ui.movCat || m.categoria===ui.movCat) && (!q || normTxt(m.desc).includes(q) || normTxt(cat(m.categoria).label).includes(q) || etqDe(m).some(e=>e.includes(q)) || (medioDe(m) && (normTxt(MEDIOS[medioDe(m)]).includes(q) || (esTarjeta(m) && 'tarjeta de credito'.includes(q)))) || String(m.monto).includes(q.replace(/\./g,''))));
 }
 function viewMov(t){
   const byDay={}, filt=movFiltrados(), hayFiltro=!!(ui.movQ.trim()||ui.movCat), totF=filt.reduce((a,m)=>a+(Number(m.monto)||0),0);
@@ -4338,11 +4368,12 @@ function viewMov(t){
     ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
       <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
     ${(l=>l.length?`<div class="etq-chips" role="group" aria-label="Filtrar por etiqueta" data-key="etq-chips">${l.map(e=>`<button type="button" data-act="mov-etq" data-etq="${esc(e)}" aria-pressed="${normTxt(ui.movQ)==='#'+e}">#${esc(e)}</button>`).join('')}<button type="button" class="link" data-act="etiquetas">Ver por etiqueta</button></div>`:'')(etqData().mes.map(o=>o.e))}
+    ${(d=>d.n?`<div class="mov-tarj" id="mov-tarj" data-key="mov-tarj"><span>Con tarjeta de crédito este mes: <b>${money(d.t)}</b> (${d.n} ${d.n===1?'gasto':'gastos'})</span><ul>${d.por.map(o=>`<li data-medio="${o.k}">${esc(o.label)}: <b>${money(o.t)}</b></li>`).join('')}</ul><small>Estos gastos también van a venir en el resumen de la tarjeta. Por ahora suman en ${esc(current.mesLabel)} como cualquier gasto; más adelante vas a poder pasarlos al resumen del mes siguiente para no contarlos dos veces.</small></div>`:'')(tarjetaDelMes())}
     ${current.movimientos.length && !current.movimientos.some(m=>adjDe(m).length) ? `<p class="mov-pista" data-key="mov-pista">Tocá un movimiento para guardar la foto del ticket.</p>` : ''}
     ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
       return `<div class="day-h" data-key="d-${d}"><span>${fmtFecha(d)}</span><span>${money(tot)}</span></div>`+
-      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${etqDe(m).map(e=>`<span class="tag etq"><span class="sr-only">Etiqueta </span>#${esc(e)}</span>`).join('')}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
+      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${esTarjeta(m)?`<span class="tag medio" title="Pagado con ${esc(medioTxt(m))}">${svg('card')}<span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>`:medioDe(m)?`<span class="tag medio"><span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>`:''}${etqDe(m).map(e=>`<span class="tag etq"><span class="sr-only">Etiqueta </span>#${esc(e)}</span>`).join('')}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
         <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
     }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
@@ -5188,7 +5219,7 @@ function sheetCerrar(){
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(), facturas:factDelMes(), ...(Object.keys(etqDelMes()).length?{etq:etqDelMes()}:{}), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
+          adjuntos:adjDelMes(), facturas:factDelMes(), ...(Object.keys(etqDelMes()).length?{etq:etqDelMes()}:{}), ...(Object.keys(mediosDelMes()).length?{medios:mediosDelMes()}:{}), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; cob.pend.forEach(o=>{ current.ingresos[o.id]={real:'',cobrado:false,cobros:o.l}; cobFin(o.id); }); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
@@ -5436,7 +5467,7 @@ const MENU = {
     const rows=[['Tipo','Ítem','Categoría','Fecha','Estimado','Real','Estado']];
     config.ingresos.forEach(x=>{const s=current.ingresos[x.id], l=cobrosDe(s); if(l.length){ l.forEach(c=>rows.push(['Ingreso',x.nombre+(c.desc?' · '+c.desc:'')+(c.quien?' · '+cobQuien(c):''),'',c.fecha,'',c.monto,c.pend?'Pendiente':'Cobrado'])); return; } rows.push(['Ingreso',x.nombre,'','',x.estimado,s.real,s.cobrado?'Cobrado':'Pendiente']);});
     gastosDelMes().forEach(x=>{const s=current.gastos[x.id]; rows.push(['Gasto fijo',x.nombre,cat(x.categoria).label,x.vence?`día ${x.vence}`:'',x.estimado,s.real,s.pagado?'Pagado':'Pendiente']);});
-    current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc+(etqDe(m).length?' '+etqTxt(etqDe(m)):''),cat(m.categoria).label,m.fecha,'',m.monto,'']));
+    current.movimientos.forEach(m=>rows.push(['Gasto variable',m.desc+(medioDe(m)?` (${medioTxt(m)})`:'')+(etqDe(m).length?' '+etqTxt(etqDe(m)):''),cat(m.categoria).label,m.fecha,'',m.monto,'']));
     download(`${current.mesLabel.replace(/\s+/g,'-')}.csv`, '﻿'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
     toast('CSV descargado (abre en Excel)');
   },
@@ -5820,7 +5851,7 @@ document.addEventListener('click', async e=>{
     case 'mov-etq': { const q='#'+el.dataset.etq; ui.movQ = normTxt(ui.movQ)===q ? '' : q; render(); { const i=document.getElementById('mov-buscar'); if(i) i.value=ui.movQ; } document.querySelector(`[data-act=mov-etq][data-etq="${el.dataset.etq}"]`)?.focus({preventScroll:true}); break; }
     case 'etiquetas': sheetEtiquetas(); break;
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
-      const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now(), ...(etqDe(m).length?{etq:etqDe(m).slice()}:{})};
+      const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now(), ...(etqDe(m).length?{etq:etqDe(m).slice()}:{}), ...(medioDe(m)?{medio:medioDe(m)}:{})};
       current.movimientos.push(n); await saveAll(); render();
       toast(`Repetido: ${m.desc} · ${money(m.monto)}`, async()=>{ if(current!==cur){ toast('Ya no se puede deshacer: el mes cambió'); return; } current.movimientos=current.movimientos.filter(x=>x!==n); await saveAll(); render(); });
       break; }
