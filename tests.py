@@ -4797,6 +4797,84 @@ def medios(b):
     check(page.locator('#mov-tarj').count() == 0, 'mes nuevo sin recuadro de tarjeta')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def tarjres(b):
+    """(v4.26, ítem 63 segunda parte) «Lo de tarjeta va al resumen»: config.tarjResumen opcional, totales sin lo de tarjeta, ámbitos,
+    top, fila, recuadro, interruptor con Deshacer, recarga, cierre (detalle.tarjAparte), Historial; 390/1280 claro/oscuro."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    movs = [{'id': 'm1', 'desc': 'Hotel de prueba', 'monto': 300000, 'categoria': 'hogar', 'fecha': '2026-11-03', 'ts': 1, 'medio': 'visa-nacion'},
+            {'id': 'm2', 'desc': 'Cena de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-11-04', 'ts': 2, 'medio': 'mc-ciudad'},
+            {'id': 'm3', 'desc': 'Kiosco de prueba', 'monto': 2000, 'categoria': 'comida', 'fecha': '2026-11-05', 'ts': 3, 'medio': 'efectivo'},
+            {'id': 'm4', 'desc': 'Insumos de prueba', 'monto': 40000, 'categoria': 'consultorio', 'fecha': '2026-11-06', 'ts': 4, 'medio': 'tarjeta'},
+            {'id': 'm5', 'desc': 'Súper de prueba', 'monto': 30000, 'categoria': 'comida', 'fecha': '2026-11-07', 'ts': 5}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}],
+                       'gastos': [{'id': 'g1', 'nombre': 'Visa Banco Nación', 'estimado': 500000, 'categoria': 'tarjeta', 'vence': 5, 'nota': ''}], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Noviembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [], 'meta': {'schemaVersion': 5, 'appVersion': '4.25', 'vistoNovedades': ['4.25'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1795000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-11-15T10:00:00'
+    print('\n== Lo de tarjeta va al resumen (v4.26): cálculo')
+    s2 = json.loads(json.dumps(seed)); s2['config']['tarjResumen'] = 'si'
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha=F)
+    check(page.evaluate("config.tarjResumen") is None and page.evaluate('totals().variables') == 422000, 'valor raro → apagado, los totales como antes')
+    check(page.evaluate('totals().tarjAparte') == 0 and page.locator('#app [data-act=ir][data-f=movimientos] small').inner_text() == 'acumulado', 'apagado: nada aparte')
+    page.evaluate("config.tarjResumen=true")
+    t = page.evaluate('totals()')
+    check(t['variables'] == 32000 and t['tarjAparte'] == 390000 and t['nTarjAparte'] == 3, f"encendido: variables sin tarjeta {t['variables']} {t['tarjAparte']}")
+    check(t['gastos'] == 532000 and t['ahorro'] == 368000 and 'consultorio' not in t['porCat'] and t['porCat'].get('hogar') is None, f"gastos, ahorro y por categoría {t['gastos']} {t['porCat']}")
+    a = page.evaluate('ambData()')
+    check(a['hogar']['variables'] + a['cons']['variables'] == 32000 and a['cons']['variables'] == 0, f'ámbitos sin lo de tarjeta {a["cons"]["variables"]}')
+    top = page.evaluate('topGastos(totals()).map(o=>o.k)')
+    check('m-m1' not in top and 'g-g1' in top, f'top sin lo de tarjeta {top}')
+    check(page.evaluate('tarjAparteDetalle()') == {'t': 390000, 'n': 3, 'por': {'visa-nacion': 300000, 'mc-ciudad': 50000, 'tarjeta': 40000}}, 'detalle para el cierre')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'tarjres {w} {theme}'
+        print(f'\n== Lo de tarjeta va al resumen (v4.26) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-tarj')
+        sw = page.locator('#mov-tarj [data-act=tarj-resumen]')
+        check(sw.get_attribute('aria-checked') == 'false' and 'activá' in txt(page, '#mov-tarj'), f'{label}: interruptor apagado con explicación')
+        check(page.locator('#app .tag.tarj-res').count() == 0, f'{label}: sin marcas mientras está apagado')
+        sw.click(); page.wait_for_timeout(300)
+        check(get(page, 'config').get('tarjResumen') is True and sw.get_attribute('aria-checked') == 'true', f'{label}: se enciende y se guarda')
+        check('No suman en Noviembre 2026' in txt(page, '#mov-tarj') and 'va al resumen' in txt(page, '#toast'), f'{label}: texto y aviso')
+        check(page.locator('#app [data-key=m-m1] .tag.tarj-res').count() == 1 and page.locator('#app [data-key=m-m3] .tag.tarj-res').count() == 0 and page.locator('#app [data-key=m-m5] .tag.tarj-res').count() == 0, f'{label}: «Va al resumen» solo en lo de tarjeta')
+        check(page.locator('#app [data-key=m-m1] .amt.aparte').count() == 1, f'{label}: monto tachado')
+        sub = txt(page, '#app .card-h .sub >> nth=0') if False else page.evaluate("[...document.querySelectorAll('#app .card-h .sub')].map(e=>e.innerText.replace(/\\u00a0/g,' ')).join('|')")
+        check('$ 32.000 + $ 390.000 al resumen' in sub, f'{label}: encabezado {sub}')
+        check(page.evaluate('document.activeElement?.dataset?.act') == 'tarj-resumen', f'{label}: el foco queda en el interruptor')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v426-mov-{w}-{theme}.png'), full_page=True)
+        page.click('.nav [data-tab=resumen]'); page.wait_for_selector('.hero')
+        check(page.locator('#app [data-act=ir][data-f=movimientos] small').inner_text() == 'sin lo de tarjeta', f'{label}: el Resumen lo aclara')
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-tarj')
+        page.click('#mov-tarj [data-act=tarj-resumen]'); page.wait_for_timeout(300)
+        check('tarjResumen' not in get(page, 'config') and page.evaluate('totals().variables') == 422000, f'{label}: se apaga y vuelve a sumar')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(get(page, 'config').get('tarjResumen') is True, f'{label}: Deshacer lo vuelve a encender')
+        page.reload(); page.wait_for_selector('.hero')
+        check(page.evaluate('totals().tarjAparte') == 390000, f'{label}: queda al recargar')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+    print('\n== Lo de tarjeta va al resumen (v4.26): cierre e Historial')
+    s3 = json.loads(json.dumps(seed)); s3['config']['tarjResumen'] = True
+    ctx, page, errs = new_page(b, 1280, 900, seed=s3, fecha=F)
+    page.click('[data-act=cerrar-mes] >> visible=true'); page.wait_for_selector('.sheet #cierre-tarj')
+    c = txt(page, '#cierre-tarj')
+    check('$ 390.000' in c and 'Visa Nación, Mastercard Ciudad y Otra tarjeta' in c, f'la hoja de cierre lo dice {c}')
+    page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'contraste AA en el cierre {malos[:3]}')
+    page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+    h0 = get(page, 'history')[0]
+    check(h0['gastos'] == 532000 and h0['detalle']['variables'] == 32000 and h0['detalle']['tarjAparte']['t'] == 390000, f"cierre: totales sin tarjeta y detalle {h0['gastos']} {h0['detalle'].get('tarjAparte')}")
+    check(h0['detalle']['medios']['visa-nacion']['t'] == 300000, 'detalle.medios sigue completo')
+    check(get(page, 'config').get('tarjResumen') is True, 'el interruptor sigue para el mes nuevo')
+    page.click('.nav [data-tab=historial]'); page.click('#app [data-act=hist-toggle][data-i="0"]'); page.wait_for_selector('.tarj-hist')
+    check('ya incluido en el resumen: $ 390.000' in txt(page, '.tarj-hist') and 'Visa Nación $ 300.000' in txt(page, '.tarj-hist'), 'el Historial lo muestra')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -4805,7 +4883,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

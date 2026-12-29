@@ -476,6 +476,12 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .mov-tarj{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:2px 0 10px;font-size:13px}
 .mov-tarj b{color:var(--primary)}.mov-tarj ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px}.mov-tarj li{color:var(--muted)}.mov-tarj li b{color:var(--text)}
 .mov-tarj small{display:block;color:var(--muted);font-size:12px;margin-top:6px}
+.tarj-sw{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:6px 10px 6px 6px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:36px}
+.tarj-sw-k{width:30px;height:18px;border-radius:9px;background:var(--border);position:relative;flex:none;transition:background .15s}
+.tarj-sw-k::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.tarj-sw[aria-checked=true] .tarj-sw-k{background:var(--primary)}.tarj-sw[aria-checked=true] .tarj-sw-k::after{transform:translateX(12px)}
+.tag.tarj-res{color:var(--muted)}.amt.aparte{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+.cierre-tarj{font-size:13px;color:var(--muted);margin:10px 0 0}
 .summary-box{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .summary-box div{display:flex;justify-content:space-between}
 .summary-box b{font-weight:800}
@@ -837,8 +843,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.25';
+const VERSION = '4.26';
 const CHANGELOG = [
+  {v:'4.26', fecha:'29 dic 2026', items:[
+    'Nuevo interruptor «Lo de tarjeta va al resumen» en Movimientos (en el recuadro «Con tarjeta de crédito este mes»): si lo activás, lo que pagaste con tarjeta de crédito deja de sumar en los gastos variables del mes, porque lo vas a pagar con el resumen de la tarjeta. Así no se cuenta dos veces.',
+    'Esos gastos siguen en la lista con la marca «Va al resumen», y el recuadro te dice cuánto quedó aparte en cada tarjeta. Se desactiva con el mismo botón, con «Deshacer».',
+    'Al cerrar el mes la app te recuerda cuánto ya va incluido en el resumen de cada tarjeta, y el Historial lo muestra en el detalle del mes.',
+  ]},
   {v:'4.25', fecha:'28 dic 2026', items:[
     'Medio de pago en los movimientos: al registrar un gasto elegí si fue en efectivo, débito, transferencia o con qué tarjeta de crédito (Mastercard o Visa del Nación o del Ciudad). También podés cambiarlo tocando el movimiento.',
     'Lo pagado con tarjeta de crédito muestra la tarjeta en la fila, y arriba de «Movimientos» ves cuánto llevás con cada tarjeta este mes. Buscá «visa» o «tarjeta» para ver solo esos gastos.',
@@ -1896,6 +1907,7 @@ function normalize(){
   config.ingresos ||= []; config.gastos ||= [];
   config.gastos.forEach(g=>{ if(/^Gastos mensuales del Garrahan \(/.test(g.nombre||'')) g.nombre='Gastos mensuales del Garrahan'; }); // v3.8: sin la aclaración (pedido de Gonzalo)
   config.presupuestos = limpiarPresupuestos(config.presupuestos);
+  if(config.tarjResumen!==true) delete config.tarjResumen; // (v4.26) opcional: lo de tarjeta va al resumen
   config.recibos = limpiarRecibos(config.recibos);
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; limpiarProveedor(x); });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
@@ -1969,12 +1981,12 @@ function totals(){
   const delMes=gastosDelMes();
   delMes.forEach(x=>{ const s=current.gastos[x.id]; const v=eff(s.real,x.estimado); fijos+=v;
     if(s.pagado){pagado+=v;nPag++;} else pagado+=pagadoDe(x,s); porCat[x.categoria]=(porCat[x.categoria]||0)+v; });
-  let variables=0;
-  current.movimientos.forEach(m=>{ variables+=Number(m.monto)||0; porCat[m.categoria]=(porCat[m.categoria]||0)+(Number(m.monto)||0); });
+  let variables=0, tarjAparte=0, nTarjAparte=0;
+  current.movimientos.forEach(m=>{ if(!movCuenta(m)){ tarjAparte+=Number(m.monto)||0; nTarjAparte++; return; } variables+=Number(m.monto)||0; porCat[m.categoria]=(porCat[m.categoria]||0)+(Number(m.monto)||0); });
   const gastos=fijos+variables, ahorro=ingresos-gastos, gastado=pagado+variables, traes=traesDe(current), ah=current.ahorro, real=(ah && ah.real!=='' && ah.real!=null) ? Number(ah.real) : null;
   return {ingresos,cobrado,fijos,pagado,nPag,gastado,nFijos:delMes.length,nFuera:config.gastos.length-delMes.length,variables,gastos,ahorro,traes,real,
     ahorroFinal: real!=null ? real : ahorro, monedaPesos: monedasDe(current).reduce((a,c)=>a+pesosDe(c),0),
-    tasa: ingresos? ahorro/ingresos : 0, porCat};
+    tasa: ingresos? ahorro/ingresos : 0, porCat, tarjAparte:r2(tarjAparte), nTarjAparte};
 }
 function parseMes(label){
   const p=(label||'').trim().split(/\s+/);
@@ -2103,7 +2115,7 @@ function hero(t){
     <div class="hero-stats">
       <button type="button" class="hs" data-act="ir" data-f="ingresos" aria-label="Ingresos ${money(t.ingresos)}: ver, agregar o cambiar"><span>Ingresos</span><b>${compact(t.ingresos)}</b></button>
       <button type="button" class="hs" data-act="ir" data-f="fijos" aria-label="Gastos fijos ${money(t.fijos)}: ver, agregar o cambiar"><span>Gastos fijos</span><b>${compact(t.fijos)}</b></button>
-      <button type="button" class="hs" data-act="ir" data-f="movimientos" aria-label="Variables ${money(t.variables)}: ver, registrar o borrar"><span>Variables</span><b>${compact(t.variables)}</b><small>acumulado</small></button>
+      <button type="button" class="hs" data-act="ir" data-f="movimientos" aria-label="Variables ${money(t.variables)}: ver, registrar o borrar"><span>Variables</span><b>${compact(t.variables)}</b><small>${t.tarjAparte?'sin lo de tarjeta':'acumulado'}</small></button>
     </div>
     <div class="bar" aria-hidden="true"><i style="width:${(pPag*100).toFixed(1)}%"></i></div>
     <div class="bar-cap"><span>Pagado ${money(t.pagado)}</span><span>Pendiente ${money(t.fijos-t.pagado)}</span></div>
@@ -3460,7 +3472,7 @@ function ambData(){
     h.ing+=v-q; if(v-q) h.ingL.push({n:x.nombre, v:r2(v-q)}); });
   gastosDelMes().forEach(x=>{ const s=current.gastos[x.id]||{}, v=eff(s.real,x.estimado), a=x.categoria==='consultorio'?c:h;
     a.fijos+=v; a.pagado+=s.pagado?v:pagadoDe(x,s); a.gasL.push({n:x.nombre, v, pag:!!s.pagado}); });
-  current.movimientos.forEach(m=>{ const a=m.categoria==='consultorio'?c:h; a.variables+=Number(m.monto)||0; a.nVar++; });
+  current.movimientos.filter(movCuenta).forEach(m=>{ const a=m.categoria==='consultorio'?c:h; a.variables+=Number(m.monto)||0; a.nVar++; });
   [h,c].forEach(a=>{ ['ing','fijos','pagado','variables','pendCobro'].forEach(k=>a[k]=r2(a[k])); a.gastos=r2(a.fijos+a.variables); a.res=r2(a.ing-a.gastos); a.falta=r2(Math.max(0,a.fijos-a.pagado)); });
   return {hogar:h, cons:c};
 }
@@ -4006,7 +4018,7 @@ function ritmoCard(t){
 }
 function topGastos(t, n=5){
   const l=gastosDelMes().map(x=>({k:'g-'+x.id, nombre:x.nombre, cat:x.categoria, monto:eff(current.gastos[x.id].real,x.estimado), tipo:'Fijo'}))
-    .concat(current.movimientos.map(m=>({k:'m-'+m.id, nombre:m.desc, cat:m.categoria, monto:Number(m.monto)||0, tipo:fmtFecha(m.fecha)})));
+    .concat(current.movimientos.filter(movCuenta).map(m=>({k:'m-'+m.id, nombre:m.desc, cat:m.categoria, monto:Number(m.monto)||0, tipo:fmtFecha(m.fecha)})));
   return l.filter(o=>o.monto>0).sort((a,b)=>b.monto-a.monto).slice(0,n);
 }
 function topCard(t){
@@ -4257,6 +4269,13 @@ function limpiarMedio(m){ if(!m || typeof m!=='object' || m.medio===undefined) r
 function medioOptions(sel=''){ const o=k=>`<option value="${k}" ${k===sel?'selected':''}>${MEDIOS[k]}</option>`;
   return `<option value="">Sin indicar</option><optgroup label="Contado">${MEDIOS_CONT.map(o).join('')}</optgroup><optgroup label="Tarjeta de crédito">${MEDIOS_TARJ.map(o).join('')}</optgroup>`; }
 function mediosDelMes(movs=current.movimientos){ const out={}; movs.forEach(m=>{ const k=medioDe(m); if(!k) return; const o=out[k] ||= {t:0, n:0}; o.t=r2(o.t+(Number(m.monto)||0)); o.n++; }); return out; }
+/* (v4.26, ítem 63 segunda parte) config.tarjResumen = true (opcional; sin cambio de esquema): los movimientos pagados con tarjeta de
+   crédito no suman en el mes (variables, porCat, ámbitos, top, cierre) porque se pagan con el resumen de la tarjeta (gasto fijo).
+   totals() devuelve tarjAparte/nTarjAparte; el cierre guarda hist[].detalle.tarjAparte = {t, n, por:{clave:t}}. */
+function tarjAlResumen(){ return config.tarjResumen===true; }
+function movCuenta(m){ return !(config.tarjResumen===true && esTarjeta(m)); }
+function tarjAparteDetalle(){ if(!tarjAlResumen()) return null; const d=tarjetaDelMes(); if(!d.n) return null;
+  return {t:d.t, n:d.n, por:Object.fromEntries(d.por.map(o=>[o.k, o.t]))}; }
 function tarjetaDelMes(movs=current.movimientos){ const d=mediosDelMes(movs.filter(esTarjeta));
   const por=MEDIOS_TARJ.filter(k=>d[k]).map(k=>({k, label:MEDIOS[k], t:d[k].t, n:d[k].n}));
   return {t:r2(por.reduce((a,o)=>a+o.t,0)), n:por.reduce((a,o)=>a+o.n,0), por}; }
@@ -4364,17 +4383,17 @@ function viewMov(t){
     </form>
   </div>
   <div class="card">
-    <div class="card-h"><h2>Movimientos</h2><span class="sub">${hayFiltro?`${filt.length} de ${current.movimientos.length} · ${money(totF)}`:`${current.movimientos.length} · ${money(t.variables)}`}</span></div>
+    <div class="card-h"><h2>Movimientos</h2><span class="sub">${hayFiltro?`${filt.length} de ${current.movimientos.length} · ${money(totF)}`:`${current.movimientos.length} · ${money(t.variables)}${t.tarjAparte?` + ${money(t.tarjAparte)} al resumen`:''}`}</span></div>
     ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
       <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
     ${(l=>l.length?`<div class="etq-chips" role="group" aria-label="Filtrar por etiqueta" data-key="etq-chips">${l.map(e=>`<button type="button" data-act="mov-etq" data-etq="${esc(e)}" aria-pressed="${normTxt(ui.movQ)==='#'+e}">#${esc(e)}</button>`).join('')}<button type="button" class="link" data-act="etiquetas">Ver por etiqueta</button></div>`:'')(etqData().mes.map(o=>o.e))}
-    ${(d=>d.n?`<div class="mov-tarj" id="mov-tarj" data-key="mov-tarj"><span>Con tarjeta de crédito este mes: <b>${money(d.t)}</b> (${d.n} ${d.n===1?'gasto':'gastos'})</span><ul>${d.por.map(o=>`<li data-medio="${o.k}">${esc(o.label)}: <b>${money(o.t)}</b></li>`).join('')}</ul><small>Estos gastos también van a venir en el resumen de la tarjeta. Por ahora suman en ${esc(current.mesLabel)} como cualquier gasto; más adelante vas a poder pasarlos al resumen del mes siguiente para no contarlos dos veces.</small></div>`:'')(tarjetaDelMes())}
+    ${(d=>d.n?`<div class="mov-tarj" id="mov-tarj" data-key="mov-tarj"><span>Con tarjeta de crédito este mes: <b>${money(d.t)}</b> (${d.n} ${d.n===1?'gasto':'gastos'})</span><ul>${d.por.map(o=>`<li data-medio="${o.k}">${esc(o.label)}: <b>${money(o.t)}</b></li>`).join('')}</ul>${tarjAlResumen()?`<small>No suman en ${esc(current.mesLabel)}: los vas a pagar con el resumen de cada tarjeta, que ya está en tus gastos fijos. Así no se cuentan dos veces.</small>`:`<small>Estos gastos también van a venir en el resumen de la tarjeta. Si los pagás con ese resumen, activá «Lo de tarjeta va al resumen» para no contarlos dos veces.</small>`}<button type="button" class="tarj-sw" data-act="tarj-resumen" role="switch" aria-checked="${tarjAlResumen()}"><span class="tarj-sw-k" aria-hidden="true"></span>Lo de tarjeta va al resumen</button></div>`:'')(tarjetaDelMes())}
     ${current.movimientos.length && !current.movimientos.some(m=>adjDe(m).length) ? `<p class="mov-pista" data-key="mov-pista">Tocá un movimiento para guardar la foto del ticket.</p>` : ''}
     ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
       return `<div class="day-h" data-key="d-${d}"><span>${fmtFecha(d)}</span><span>${money(tot)}</span></div>`+
-      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${esTarjeta(m)?`<span class="tag medio" title="Pagado con ${esc(medioTxt(m))}">${svg('card')}<span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>`:medioDe(m)?`<span class="tag medio"><span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>`:''}${etqDe(m).map(e=>`<span class="tag etq"><span class="sr-only">Etiqueta </span>#${esc(e)}</span>`).join('')}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
-        <div class="row-amt"><div class="amt">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
+      byDay[d].map(m=>`<div class="row" data-key="m-${m.id}"><div class="row-main" data-act="mov-ver" data-id="${m.id}" role="button" tabindex="0" aria-label="${esc(m.desc)}, ${money(m.monto)}: ver y adjuntar ticket"><div class="row-title">${esc(m.desc)}</div><div class="row-meta">${chip(m.categoria)}${esTarjeta(m)?`<span class="tag medio" title="Pagado con ${esc(medioTxt(m))}">${svg('card')}<span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>${movCuenta(m)?'':'<span class="tag tarj-res" title="No suma en este mes: se paga con el resumen de la tarjeta">Va al resumen</span>'}`:medioDe(m)?`<span class="tag medio"><span class="sr-only">Pagado con </span>${esc(medioTxt(m))}</span>`:''}${etqDe(m).map(e=>`<span class="tag etq"><span class="sr-only">Etiqueta </span>#${esc(e)}</span>`).join('')}${(n=>n?`<span class="tag" title="${n===1?'Con ticket':n+' tickets'}">${svg('clip')}<span class="sr-only">Tickets: </span>${n}</span>`:'')(adjDe(m).length)}</div></div>
+        <div class="row-amt"><div class="amt${movCuenta(m)?'':' aparte'}">−${money(m.monto)}</div></div><button class="x rep" data-act="rep-mov" data-id="${m.id}" aria-label="Repetir ${esc(m.desc)}" title="Repetir">${svg('repeat')}</button><button class="x" data-act="del-mov" data-id="${m.id}" aria-label="Eliminar ${esc(m.desc)}">✕</button></div>`).join('');
     }).join('') : hayFiltro ? '' : `<div class="empty"><b>Sin movimientos todavía</b>Registrá acá supermercado, nafta, salidas y otros gastos que no son fijos.</div>`}
   </div>`;
 }
@@ -4550,6 +4569,7 @@ function viewHist(){
           ${Array.isArray(h.monedas)&&h.monedas.length?`<div class="amt-sub">Moneda: ${h.monedas.map(c=>`${esc(monSig(c))} ${fmtCant(c.cantidad)} a ${money(c.cotizacion)}`).join(' · ')}</div>`:''}
           ${(c=>c && typeof c==='object'?Object.values(c).filter(o=>Array.isArray(o?.l)&&o.l.length).map(o=>`<div class="amt-sub">Cobros de ${esc(o.nombre)}: ${o.l.map(q=>`${q.desc?esc(q.desc)+' ':''}${q.quien?'('+esc(cobQuien(q))+') ':''}${money(q.monto)}${q.fecha?` (${fechaCorta(q.fecha)})`:''}`).join(' · ')}</div>`).join(''):'')(h.detalle?.cobros)}
           ${(a=>a?.cons && typeof a.cons==='object' && (Number(a.cons.ing)||Number(a.cons.fijos)||Number(a.cons.variables))?(r=>`<div class="amt-sub cr-hist">Consultorio: ingresos ${money(r.ing)} · gastos ${money(r.gastos)} · resultado ${conSigno(r.res)}</div>`)(ambHist(a.cons)):'')(h.detalle?.amb)}
+          ${(d=>d && Number(d.t)>0 && d.por && typeof d.por==='object'?`<div class="amt-sub tarj-hist">Con tarjeta, ya incluido en el resumen: ${money(d.t)} (${Object.entries(d.por).filter(([k])=>Object.hasOwn(MEDIOS,k)).map(([k,v])=>`${esc(MEDIOS[k])} ${money(v)}`).join(' · ')})</div>`:'')(h.detalle?.tarjAparte)}
           ${h.pasa?`<div class="amt-sub">Pasó al mes siguiente: ${money(h.pasa)}</div>`:''}
           <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn danger" data-act="hist-del" data-i="${i}" style="padding:7px 12px;font-size:13px">Eliminar mes</button></div>
         </div>`:''}
@@ -5207,6 +5227,7 @@ function sheetCerrar(){
     </div>
     ${pend?`<div class="alert">Quedan ${pend} gasto${pend>1?'s':''} fijo${pend>1?'s':''} sin marcar como pagado${pend>1?'s':''}.</div>`:''}
     ${sac?.pend.length?`<div class="alert" id="cierre-sac">Falta cobrar el medio aguinaldo de ${yLista(sac.pend.map(o=>esc(o.nombre)))}: pasa a ${esc(next)} como pendiente.</div>`:''}
+    ${(d=>d?`<p class="cierre-tarj" id="cierre-tarj">${money(d.t)} con tarjeta no suman en ${esc(current.mesLabel)}: ya van incluidos en el resumen de ${yLista(Object.keys(d.por).map(k=>esc(MEDIOS[k])))}.</p>`:'')(tarjAparteDetalle())}
     ${cob.pend.length?`<div class="alert" id="cierre-cob">Falta cobrar ${money(cob.total)} de ${yLista(cob.pend.map(o=>esc(o.nombre)))}: pasa a ${esc(next)} como pendiente.</div>`:''}
     <div class="fields" style="margin-top:14px"><div class="field full"><label>Ahorro real del mes</label><input class="inp money" name="real" inputmode="decimal" value="${t.real!=null?numStr(t.real):''}" placeholder="${numStr(t.ahorro)||'$ 0'} (proyectado)" autocomplete="off"></div>
     <label class="chk-line"><input type="checkbox" name="pasar" checked><span><b id="cierre-pasa">Pasar el saldo a ${esc(next)}</b><span id="cierre-pasa-d"></span></span></label></div>
@@ -5219,7 +5240,7 @@ function sheetCerrar(){
         ahorroProyectado:t.ahorro, ...(t2.real!=null?{ahorroReal:t2.real}:{}), ...(ah?.nota?{notaAhorro:ah.nota}:{}), ...(mon.length?{monedas:mon.map(c=>({...c}))}:{}),
         ...(t2.traes?{traes:t2.traes}:{}), ...(pasar && pasa?{pasa}:{}),
         detalle:{porCat:t.porCat, fijos:t.fijos, variables:t.variables, pagados:t.nPag, items:t.nFijos,
-          adjuntos:adjDelMes(), facturas:factDelMes(), ...(Object.keys(etqDelMes()).length?{etq:etqDelMes()}:{}), ...(Object.keys(mediosDelMes()).length?{medios:mediosDelMes()}:{}), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
+          adjuntos:adjDelMes(), facturas:factDelMes(), ...(Object.keys(etqDelMes()).length?{etq:etqDelMes()}:{}), ...(Object.keys(mediosDelMes()).length?{medios:mediosDelMes()}:{}), ...(tarjAparteDetalle()?{tarjAparte:tarjAparteDetalle()}:{}), ...(sac?{sac:sac.hist}:{}), ...(Object.keys(cob.hist).length?{cobros:cob.hist}:{}), amb:ambGuardar(ambC),
           reales:Object.fromEntries(gastosDelMes().filter(x=>{ const r=current.gastos[x.id]?.real; return r!=='' && r!=null && Number(r)>0; }).map(x=>[x.id, Number(current.gastos[x.id].real)]))}});
       const de=current.mesLabel; current=newMonth(config,next); if(pasar && pasa) current.traes={monto:pasa, de}; if(sac?.pend.length) current.sac={de, det:Object.fromEntries(sac.pend.map(o=>[o.id,{nombre:o.nombre, esp:o.esp}]))}; cob.pend.forEach(o=>{ current.ingresos[o.id]={real:'',cobrado:false,cobros:o.l}; cobFin(o.id); }); ui.tab='resumen'; await saveAll(); render(); toast(`Listo, arrancó ${next}`+(pasar && pasa?` · traés ${money(pasa)}`:''));
     }}]});
@@ -5846,6 +5867,9 @@ document.addEventListener('click', async e=>{
       openSheet({title:'¿Qué querés cargar?', body:`<p class="sheet-note">${esc(current.mesLabel)}</p>`,
         actions:[{label:'Cobro suelto',cls:'ghost',fn:()=>{ setTimeout(()=>sheetCobro(),60); }},{label:'Un ingreso',fn:()=>{ setTimeout(()=>sheetIngreso(null),60); }},{label:'Un gasto',primary:true,fn:()=>{ setTimeout(sheetMov,60); }}]}); break;
     case 'mov-atajo': llenarAtajo(document.getElementById('mov-form'), Number(el.dataset.i)); break;
+    case 'tarj-resumen': { const antes=tarjAlResumen(), cfg=config; if(antes) delete config.tarjResumen; else config.tarjResumen=true; await saveAll(); render();
+      document.querySelector('[data-act=tarj-resumen]')?.focus({preventScroll:true});
+      toast(antes?'Lo de tarjeta vuelve a sumar en el mes':'Listo: lo de tarjeta va al resumen y no suma en el mes', async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } if(antes) config.tarjResumen=true; else delete config.tarjResumen; await saveAll(); render(); toast('Como estaba antes'); }); break; }
     case 'mov-limpiar': { ui.movQ=''; ui.movCat=''; render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=''; q.focus(); } break; }
     case 'mov-ver': sheetMovDet(id); break;
     case 'mov-etq': { const q='#'+el.dataset.etq; ui.movQ = normTxt(ui.movQ)===q ? '' : q; render(); { const i=document.getElementById('mov-buscar'); if(i) i.value=ui.movQ; } document.querySelector(`[data-act=mov-etq][data-etq="${el.dataset.etq}"]`)?.focus({preventScroll:true}); break; }
