@@ -4875,6 +4875,96 @@ def tarjres(b):
     check('ya incluido en el resumen: $ 390.000' in txt(page, '.tarj-hist') and 'Visa Nación $ 300.000' in txt(page, '.tarj-hist'), 'el Historial lo muestra')
     check(not errs, f'sin errores {errs}'); ctx.close()
 
+def tarjfechas(b):
+    """(v4.27, ítem 64) Cierre y vencimiento de cada tarjeta: config.tarjFechas opcional (limpieza), sugerencia del resumen
+    (campos prox* o texto de la fuente), hoja con errores, Usar lo del resumen, Guardar/Deshacer, estados, Movimientos, menú,
+    datos viejos intactos; 390/1280 claro/oscuro."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    movs = [{'id': 'm1', 'desc': 'Hotel de prueba', 'monto': 300000, 'categoria': 'hogar', 'fecha': '2026-12-03', 'ts': 1, 'medio': 'visa-nacion'},
+            {'id': 'm2', 'desc': 'Cena de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-12-04', 'ts': 2, 'medio': 'mc-nacion'}]
+    docs = [{'id': '2027-01-visa-nacion', 'mes': '2027-01', 'clave': 'visa-nacion', 'concepto': 'Visa Banco Nación', 'cuenta': 'Banco Nación', 'pesos': 100000, 'usd': 10, 'percepcion': 3000, 'vence': '2027-01-05',
+             'fuente': 'Resumen de prueba. Próximo cierre 21/01/2027, próximo vencimiento 03/02/2027.'},
+            {'id': '2026-12-visa-nacion', 'mes': '2026-12', 'clave': 'visa-nacion', 'pesos': 1, 'usd': 0, 'percepcion': 0, 'vence': '2026-12-02', 'fuente': 'Próximo cierre 23/12/2026'},
+            {'id': '2027-01-mc-nacion', 'mes': '2027-01', 'clave': 'mc-nacion', 'pesos': 80000, 'usd': 0, 'percepcion': 0, 'vence': '2027-01-06', 'proxCierre': '2027-01-22', 'proxVence': '2027-02-04', 'fuente': 'sin fechas'},
+            {'id': '2027-01-expensas', 'mes': '2027-01', 'clave': 'expensas', 'pesos': 5, 'usd': 0, 'percepcion': 0, 'vence': '2027-01-10', 'fuente': ''}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}],
+                       'gastos': [{'id': 'g1', 'nombre': 'Visa Banco Nación', 'estimado': 500000, 'categoria': 'tarjeta', 'vence': 5, 'nota': ''}], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [], 'docs': docs,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.26', 'vistoNovedades': ['4.26'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1798000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-30T10:00:00'
+    print('\n== Cierre y vencimiento de tarjetas (v4.27): cálculo y limpieza')
+    s2 = json.loads(json.dumps(seed))
+    s2['config']['tarjFechas'] = {'visa-nacion': {'cierre': '2027-01-21', 'vence': '2027-01-02'}, 'mc-nacion': {'cierre': 'mañana', 'vence': '2027-02-04'},
+                                  'toString': {'cierre': '2027-01-01'}, 'tarjeta': {'cierre': '2027-01-01'}, 'visa-ciudad': 'x'}
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha=F)
+    tf = page.evaluate('config.tarjFechas')
+    check(tf == {'visa-nacion': {'cierre': '2027-01-21'}, 'mc-nacion': {'vence': '2027-02-04'}}, f'limpieza: claves desconocidas, fecha inválida y vencimiento antes del cierre {tf}')
+    page.evaluate("config.tarjFechas='nada'; limpiarTarjFechas(config)")
+    check(page.evaluate("config.tarjFechas") is None, 'valor que no es objeto → se borra')
+    sug = page.evaluate("tarjDocSug('visa-nacion')")
+    check(sug == {'mes': '2027-01', 'vence': '2027-01-05', 'pesos': 97000, 'prox': {'cierre': '2027-01-21', 'vence': '2027-02-03'}}, f'sugerencia del texto de la fuente (el resumen más nuevo) {sug}')
+    sug = page.evaluate("tarjDocSug('mc-nacion')")
+    check(sug['prox'] == {'cierre': '2027-01-22', 'vence': '2027-02-04'}, f'sugerencia de proxCierre/proxVence {sug}')
+    check(page.evaluate("tarjDocSug('mc-ciudad')") is None, 'sin resumen: sin sugerencia')
+    check(page.evaluate("tfFuente('PROXIMO CIERRE: 5/1/2027','cierre')") == '2027-01-05' and page.evaluate("tfFuente('Próximo cierre 31/02/2027','cierre')") == '', 'lee la fecha del texto y rechaza fechas imposibles')
+    page.evaluate("config.tarjFechas={'visa-nacion':{cierre:'2027-01-21',vence:'2027-02-03'},'mc-nacion':{cierre:'2026-12-30'},'mc-ciudad':{cierre:'2026-12-20',vence:'2027-01-08'},'visa-ciudad':{vence:'2026-12-10'}}")
+    e = page.evaluate("TARJ_FECHAS.map(k=>tarjFechaEstado(k))")
+    check(e[1] == {'cls': 'ok', 'txt': 'Cierra en 22 días (21/01) · vence el 03/02'}, f'estado con días que faltan {e[1]}')
+    check(e[0]['cls'] == 'hoy' and e[0]['txt'].startswith('Cierra hoy'), f'cierra hoy {e[0]}')
+    check(e[2]['cls'] == 'paso' and 'Cerró el 20/12' in e[2]['txt'] and 'vence en 9 días (08/01)' in e[2]['txt'] and 'cargá el próximo' in e[2]['txt'], f'ya cerró {e[2]}')
+    check(e[3]['cls'] == 'paso' and 'Venció el 10/12' in e[3]['txt'], f'solo vencimiento pasado {e[3]}')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'tarjfechas {w} {theme}'
+        print(f'\n== Cierre y vencimiento de tarjetas (v4.27) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-tarj')
+        check('Anotar cierre y vencimiento' in txt(page, '#mov-tarj [data-act=tarj-fechas]'), f'{label}: enlace en el recuadro de tarjetas')
+        page.click('#mov-tarj [data-act=tarj-fechas]'); page.wait_for_selector('.sheet #tf-lista')
+        check(page.locator('.sheet fieldset.tf-g').count() == 4, f'{label}: las 4 tarjetas')
+        check('Sin fechas cargadas' in txt(page, '#tf-est-visa-nacion'), f'{label}: sin fechas al principio')
+        check('Resumen actual: vence el 05/01 · $ 97.000' in txt(page, '[data-tf-doc=visa-nacion]'), f'{label}: resumen actual con lo que hay que pagar')
+        check(page.locator('[data-tf-doc=mc-ciudad]').count() == 0, f'{label}: sin resumen no muestra nada')
+        u = page.locator('[data-tf-usar=visa-nacion]')
+        check(u.count() == 1 and 'cierra 21/01, vence 03/02' in txt(page, '[data-tf-usar=visa-nacion]'), f'{label}: «Usar lo del resumen»')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v427-hoja-{w}-{theme}.png'), full_page=True)
+        u.click()
+        check(page.input_value('[name=c_visa-nacion]') == '2027-01-21' and page.input_value('[name=v_visa-nacion]') == '2027-02-03' and not u.is_visible(), f'{label}: lo copia al formulario')
+        check('tarjFechas' not in get(page, 'config'), f'{label}: todavía no se guarda')
+        page.fill('[name=c_mc-ciudad]', '2027-01-20'); page.fill('[name=v_mc-ciudad]', '2027-01-10')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check(page.locator('.sheet [name=v_mc-ciudad][aria-invalid=true]').count() == 1 and 'después del cierre' in txt(page, '.sheet'), f'{label}: error si vence antes del cierre')
+        check('tarjFechas' not in get(page, 'config'), f'{label}: con error no guarda')
+        page.fill('[name=v_mc-ciudad]', '2027-02-02')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        tf = get(page, 'config').get('tarjFechas')
+        check(tf == {'visa-nacion': {'cierre': '2027-01-21', 'vence': '2027-02-03'}, 'mc-ciudad': {'cierre': '2027-01-20', 'vence': '2027-02-02'}}, f'{label}: guarda {tf}')
+        check('guardadas' in txt(page, '#toast'), f'{label}: aviso')
+        li = txt(page, '#mov-tarj li[data-medio=visa-nacion]')
+        check('cierra 21/01' in li and txt(page, '#mov-tarj li[data-medio=mc-nacion]').count('cierra') == 0, f'{label}: Movimientos muestra el cierre {li}')
+        check('Cierre y vencimiento de cada tarjeta' == txt(page, '#mov-tarj [data-act=tarj-fechas]'), f'{label}: el enlace cambia')
+        no_hscroll(page, w, label + ' movimientos')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v427-mov-{w}-{theme}.png'), full_page=True)
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check('tarjFechas' not in get(page, 'config'), f'{label}: Deshacer las borra')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=tarjfechas]')
+        check('Cuándo cierra y vence' in txt(page, '.sheet [data-run=tarjfechas]'), f'{label}: opción en el menú')
+        page.click('.sheet [data-run=tarjfechas]'); page.wait_for_selector('.sheet #tf-lista')
+        page.click('[data-tf-usar=mc-nacion]'); page.click('.sheet button[type=submit]'); page.wait_for_timeout(400)
+        page.reload(); page.wait_for_selector('.hero')
+        check(page.evaluate('config.tarjFechas') == {'mc-nacion': {'cierre': '2027-01-22', 'vence': '2027-02-04'}}, f'{label}: queda al recargar')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=tarjfechas]')
+        check('Mastercard Nación: cierra en 23 días' in txt(page, '.sheet [data-run=tarjfechas]'), f'{label}: el menú resume {txt(page, ".sheet [data-run=tarjfechas]")}')
+        check(page.evaluate('current.movimientos.length') == 2 and page.evaluate('totals().variables') == 350000, f'{label}: movimientos y totales intactos')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -4883,7 +4973,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
