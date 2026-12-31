@@ -4965,6 +4965,112 @@ def tarjfechas(b):
         check(page.evaluate('current.movimientos.length') == 2 and page.evaluate('totals().variables') == 350000, f'{label}: movimientos y totales intactos')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def cuotas(b):
+    """(v4.28, ítem 65) Compras en cuotas: config.cuotas opcional (limpieza), cálculo contra el mes abierto (cuota actual, faltan,
+    termina), hoja con lista, totales, terminadas, alta con errores, edición, eliminar, Deshacer, Movimientos, menú, recarga,
+    totales del mes intactos; 390/1280 claro/oscuro."""
+    get = lambda page, k: page.evaluate(f"JSON.parse(localStorage.getItem('{P}{k}'))")
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    movs = [{'id': 'm1', 'desc': 'Cena de prueba', 'monto': 50000, 'categoria': 'comida', 'fecha': '2026-12-04', 'ts': 1, 'medio': 'mc-nacion'}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}],
+                       'gastos': [{'id': 'g1', 'nombre': 'Visa Banco Nación', 'estimado': 500000, 'categoria': 'tarjeta', 'vence': 5, 'nota': ''}], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.27', 'vistoNovedades': ['4.27'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1798000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-31T10:00:00'
+    print('\n== Compras en cuotas (v4.28): cálculo y limpieza')
+    s2 = json.loads(json.dumps(seed))
+    s2['config']['cuotas'] = [{'id': 'a', 'desc': ' Heladera ', 'monto': 100000, 'n': 6, 'desde': '2026-10', 'medio': 'visa-nacion'},
+                              {'id': 'a', 'desc': 'Tele', 'monto': 50000.555, 'n': 3, 'desde': '2026-12', 'medio': 'toString'},
+                              {'id': 'c', 'desc': '', 'monto': 1, 'n': 3, 'desde': '2026-12'}, {'id': 'd', 'desc': 'x', 'monto': 0, 'n': 3, 'desde': '2026-12'},
+                              {'id': 'e', 'desc': 'x', 'monto': 1, 'n': 1, 'desde': '2026-12'}, {'id': 'f', 'desc': 'x', 'monto': 1, 'n': 3, 'desde': '2026-13'}, 'nada']
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha=F)
+    q = page.evaluate('config.cuotas')
+    check(len(q) == 2 and q[0] == {'id': 'a', 'desc': 'Heladera', 'monto': 100000, 'n': 6, 'desde': '2026-10', 'medio': 'visa-nacion'}
+          and q[1]['id'] != 'a' and q[1]['monto'] == 50000.56 and 'medio' not in q[1], f'limpieza: vacías, montos, cantidad, mes inválido, id repetido, medio raro {q}')
+    page.evaluate("config.cuotas='x'; limpiarCuotas(config)")
+    check(page.evaluate('config.cuotas') is None, 'valor que no es lista → se borra')
+    check(page.evaluate("[cuoMes('2026-12',1), cuoMes('2026-01',-1), cuoMes('2026-10',5), cuoEntre('2026-10','2027-01')]") == ['2027-01', '2025-12', '2027-03', 3], 'aritmética de meses')
+    f = page.evaluate("cuoInfo({desc:'H',monto:100000,n:6,desde:'2026-10'})")
+    check(f == {'i': 3, 'est': 'act', 'pag': 3, 'faltan': 3, 'falta': 300000, 'total': 600000, 'fin': '2027-03', 'activa': True}, f'cuota 3 de 6 en diciembre {f}')
+    t = page.evaluate("cuoTxt({desc:'H',monto:100000,n:6,desde:'2026-10'})").replace('\xa0', ' ')
+    check(t == 'Cuota 3 de 6 · faltan 3 ($ 300.000) · termina en marzo 2027', f'texto {t}')
+    e = page.evaluate("[cuoInfo({monto:1,n:3,desde:'2026-10'}).est, cuoInfo({monto:1,n:3,desde:'2026-09'}).est, cuoInfo({monto:1,n:3,desde:'2027-02'}).est, cuoInfo({monto:1,n:3,desde:'2027-02'}).falta]")
+    check(e == ['fin', 'term', 'fut', 3], f'última, terminada, futura (falta todo) {e}')
+    page.evaluate("config.cuotas=[{id:'a',desc:'A',monto:100000,n:6,desde:'2026-10'},{id:'b',desc:'B',monto:20000,n:3,desde:'2026-10'},{id:'c',desc:'C',monto:5000,n:2,desde:'2026-01'},{id:'d',desc:'D',monto:1000,n:4,desde:'2027-03'}]")
+    d = page.evaluate("(d=>({mes:d.mes, falta:d.falta, act:d.act.map(o=>o.q.id), fut:d.fut.map(o=>o.q.id), term:d.term.map(o=>o.q.id)}))(cuotasData())")
+    check(d == {'mes': 120000, 'falta': 304000, 'act': ['b', 'a'], 'fut': ['d'], 'term': ['c']}, f'totales: este mes, falta (con futuras), orden por fin {d}')
+    check(page.evaluate('totals().variables') == 50000, 'no suma a los gastos del mes')
+    check(get(page, 'meta')['schemaVersion'] == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'cuotas {w} {theme}'
+        print(f'\n== Compras en cuotas (v4.28) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.nav [data-tab=movimientos]'); page.wait_for_selector('#mov-tarj')
+        check(page.locator('#mov-cuo').count() == 0 and page.locator('#mov-tarj [data-act=cuotas]').count() == 1, f'{label}: sin cuotas, enlace en el recuadro de tarjetas')
+        page.click('#mov-tarj [data-act=cuotas]'); page.wait_for_selector('.sheet #cuo-vacio')
+        page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet [name=desc]')
+        check(page.input_value('.sheet [name=actual]') == '1' and 'Cuota de diciembre 2026' in txt(page, '.sheet'), f'{label}: formulario nuevo con cuota 1 de diciembre')
+        page.fill('.sheet [name=actual]', '')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        bad = page.evaluate("[...document.querySelectorAll('.sheet [aria-invalid=true]')].map(x=>x.name).sort()")
+        check(bad == ['actual', 'desc', 'monto', 'n'], f'{label}: errores en línea {bad}')
+        check('cuotas' not in get(page, 'config'), f'{label}: con error no guarda')
+        page.fill('.sheet [name=desc]', 'Heladera'); page.fill('.sheet [name=monto]', '100.000'); page.fill('.sheet [name=n]', '6'); page.fill('.sheet [name=actual]', '9')
+        page.click('.sheet button[type=submit]'); page.wait_for_timeout(300)
+        check('No puede ser más que 6' in txt(page, '.sheet'), f'{label}: la cuota no puede pasar la cantidad')
+        page.fill('.sheet [name=actual]', '3'); page.select_option('.sheet [name=medio]', 'visa-nacion')
+        page.screenshot(path=str(SHOTS / f'v428-form-{w}-{theme}.png'), full_page=True)
+        page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet #cuo-tot')
+        q = get(page, 'config').get('cuotas')
+        check(q and len(q) == 1 and {k: q[0][k] for k in ('desc', 'monto', 'n', 'desde', 'medio')} == {'desc': 'Heladera', 'monto': 100000, 'n': 6, 'desde': '2026-10', 'medio': 'visa-nacion'}, f'{label}: guarda con la primera cuota en octubre {q}')
+        check('Heladera en 6 cuotas' in txt(page, '#toast'), f'{label}: aviso')
+        row = txt(page, '.sheet [data-cuo]')
+        check('Cuota 3 de 6' in row and 'faltan 3 ($ 300.000)' in row and 'termina en marzo 2027' in row and 'Visa Nación' in row and 'total $ 600.000' in row, f'{label}: fila {row}')
+        tot = txt(page, '#cuo-tot')
+        check('$ 100.000' in tot and '$ 300.000' in tot, f'{label}: totales {tot}')
+        # segunda compra, futura no; una que termina este mes
+        page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet [name=desc]')
+        page.fill('.sheet [name=desc]', 'Zapatillas'); page.fill('.sheet [name=monto]', '20000'); page.fill('.sheet [name=n]', '3'); page.fill('.sheet [name=actual]', '3')
+        page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet #cuo-tot')
+        check(page.locator('.sheet #cuo-lista [data-cuo]').count() == 2 and 'es la última' in txt(page, '#cuo-lista'), f'{label}: la que termina este mes')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v428-lista-{w}-{theme}.png'), full_page=True)
+        # editar la heladera: cuota 4
+        page.locator('.sheet [data-cuo]', has_text='Heladera').click(); page.wait_for_selector('.sheet [name=desc]')
+        check(page.input_value('.sheet [name=actual]') == '3' and page.input_value('.sheet [name=n]') == '6' and 'Cuota 3 de 6' in txt(page, '#cuo-info'), f'{label}: edición precargada')
+        page.fill('.sheet [name=actual]', '4'); page.click('.sheet button[type=submit]'); page.wait_for_selector('.sheet #cuo-tot')
+        h = [x for x in get(page, 'config')['cuotas'] if x['desc'] == 'Heladera'][0]
+        check(h['desde'] == '2026-09' and 'guardada' in txt(page, '#toast'), f'{label}: edición mueve la primera cuota {h}')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        h = [x for x in get(page, 'config')['cuotas'] if x['desc'] == 'Heladera'][0]
+        check(h['desde'] == '2026-10' and 'Cuota 3 de 6' in txt(page, '.sheet #cuo-lista'), f'{label}: Deshacer la edición y la lista se actualiza')
+        # eliminar zapatillas
+        page.locator('.sheet [data-cuo]', has_text='Zapatillas').click(); page.wait_for_selector('.sheet [name=desc]')
+        page.click('.sheet .actions .danger'); page.wait_for_selector('.sheet #cuo-tot')
+        check(len(get(page, 'config')['cuotas']) == 1 and 'Se eliminó' in txt(page, '#toast'), f'{label}: eliminar')
+        page.click('#toast-undo'); page.wait_for_timeout(300)
+        check(len(get(page, 'config')['cuotas']) == 2, f'{label}: Deshacer el borrado')
+        page.click('.sheet .actions .ghost'); page.wait_for_timeout(300)
+        mc = txt(page, '#mov-cuo')
+        check('En cuotas este mes: $ 120.000 (2 compras)' in mc and 'falta $ 300.000' in mc, f'{label}: Movimientos muestra las cuotas {mc}')
+        check(page.locator('#mov-tarj [data-act=cuotas]').count() == 0, f'{label}: el enlace del recuadro se va')
+        check(page.evaluate('totals().variables') == 50000, f'{label}: no cambia los gastos del mes')
+        no_hscroll(page, w, label + ' movimientos')
+        page.wait_for_timeout(300); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA en Movimientos {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v428-mov-{w}-{theme}.png'), full_page=True)
+        page.reload(); page.wait_for_selector('.hero')
+        check(len(page.evaluate('config.cuotas')) == 2, f'{label}: queda al recargar')
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=cuotas]')
+        mt = txt(page, '.sheet [data-run=cuotas]')
+        check('Este mes $ 120.000 · falta $ 300.000' in mt, f'{label}: el menú resume {mt}')
+        page.click('.sheet [data-run=cuotas]'); page.wait_for_selector('.sheet #cuo-tot')
+        check(page.locator('.sheet #cuo-lista [data-cuo]').count() == 2, f'{label}: se abre desde el menú')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -4973,7 +5079,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas, cuotas]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

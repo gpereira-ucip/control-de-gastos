@@ -476,7 +476,13 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .mov-tarj{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:2px 0 10px;font-size:13px}
 .mov-tarj b{color:var(--primary)}.mov-tarj ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px}.mov-tarj li{color:var(--muted)}.mov-tarj li b{color:var(--text)}
 .mov-tarj small{display:block;color:var(--muted);font-size:12px;margin-top:6px}
-.mov-tarj .tf-link{display:block;margin-top:8px;font-size:13px}.mov-tarj .tf-li{color:var(--muted)}.mov-tarj .tf-li.paso{color:var(--warn)}
+.mov-tarj .tf-link{display:block;margin-top:8px;font-size:13px}
+.mov-cuo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:2px 0 10px;font-size:13px}.mov-cuo b{color:var(--primary)}.mov-cuo span{color:var(--text)}
+.cuo-tot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 12px}.cuo-tot div{background:var(--surface-2);border-radius:12px;padding:10px 12px;min-width:0}.cuo-tot small{display:block;color:var(--muted);font-size:12px}.cuo-tot b{display:block;font-size:17px;color:var(--text);margin-top:2px;overflow-wrap:anywhere}
+.cuo-row{display:block;width:100%;text-align:left;background:none;border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 8px;font:inherit;color:var(--text);cursor:pointer;box-sizing:border-box}.cuo-row:hover{border-color:var(--primary)}
+.cuo-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.cuo-top b{font-size:14.5px;overflow-wrap:anywhere;min-width:0}.cuo-top span{font-weight:700;white-space:nowrap}
+.cuo-m{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}.cuo-est{display:block;font-size:13px;font-weight:600;color:var(--primary);margin-top:4px}.cuo-est.fin{color:var(--warn)}.cuo-est.term,.cuo-est.fut{color:var(--muted);font-weight:500}
+.cuo-row .prov-bar{margin-top:8px}details.cuo-term{margin-top:6px}details.cuo-term summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}.mov-tarj .tf-li{color:var(--muted)}.mov-tarj .tf-li.paso{color:var(--warn)}
 fieldset.tf-g{border:1px solid var(--border);border-radius:12px;margin:0 0 12px;padding:10px 12px 12px;min-width:0}
 fieldset.tf-g legend{padding:0 4px;font-weight:700;font-size:14px;color:var(--text)}
 .tf-est{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--primary)}.tf-est.hoy,.tf-est.paso{color:var(--warn)}.tf-est:not(.ok):not(.hoy):not(.paso){color:var(--muted);font-weight:500}
@@ -848,8 +854,12 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.27';
+const VERSION = '4.28';
 const CHANGELOG = [
+  {v:'4.28', fecha:'31 dic 2026', items:[
+    'Nuevo: «Compras en cuotas» (menú ⋮ y desde Movimientos). Anotás qué compraste, cuánto es cada cuota, cuántas son y cuál viene este mes, y la app te dice en qué cuota vas, cuánto te falta y en qué mes terminás.',
+    'Arriba ves cuánto pagás este mes en cuotas y cuánto te falta en total. Las terminadas quedan aparte. Se puede editar o borrar cada compra, con «Deshacer».',
+    'No se suma de nuevo a tus gastos: las cuotas ya vienen dentro del resumen de cada tarjeta, que está en tus gastos fijos. Es para llevar la cuenta.']},
   {v:'4.27', fecha:'30 dic 2026', items:[
     'Nuevo: «Cierre y vencimiento de tarjetas» (menú ⋮ y desde el recuadro de tarjetas en Movimientos). Anotás cuándo cierra y cuándo vence cada tarjeta (Mastercard y Visa de Nación y de Ciudad) y la app te dice cuántos días faltan.',
     'Si el resumen que llegó por correo trae el próximo cierre y vencimiento, te lo ofrece con «Usar lo del resumen». También muestra cuándo vence el resumen actual y cuánto es.',
@@ -1919,6 +1929,7 @@ function normalize(){
   config.presupuestos = limpiarPresupuestos(config.presupuestos);
   if(config.tarjResumen!==true) delete config.tarjResumen; // (v4.26) opcional: lo de tarjeta va al resumen
   limpiarTarjFechas(config); // (v4.27) opcional: cierre y vencimiento de cada tarjeta
+  limpiarCuotas(config); // (v4.28) opcional: compras en cuotas
   config.recibos = limpiarRecibos(config.recibos);
   config.gastos.forEach(x=>{ x.categoria ||= guessCat(x.nombre); if(x.vence==null) x.vence=''; if(!FRECS[x.frecuencia]) x.frecuencia='mensual'; if(x.mesPago===undefined) x.mesPago=null; x.debito = x.debito===true; limpiarProveedor(x); });
   current.gastos ||= {}; current.ingresos ||= {}; current.movimientos ||= [];
@@ -4387,6 +4398,77 @@ function sheetEtiquetas(){
   const f=sheetActual?.form; if(!f) return;
   f.querySelectorAll('[data-etq-ver]').forEach(b=>b.onclick=e=>{ e.preventDefault(); ui.movQ='#'+b.dataset.etqVer; ui.movCat=''; ui.tab='movimientos'; closeSheet(); render(); const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=ui.movQ; q.scrollIntoView({block:'center'}); } });
 }
+/* (v4.28, ítem 65) Compras en cuotas: config.cuotas = [{id, desc, monto (de cada cuota), n (cantidad, 2 a CUO_MAX_N), desde ('AAAA-MM',
+   mes de la primera cuota), medio (clave de MEDIOS_TARJ o '')}] (opcional; sin cambio de esquema; viaja en config y en los respaldos).
+   limpiarCuotas en normalize borra lo inválido. cuoInfo(q, mk) calcula contra el mes abierto (mesClave()): cuota actual, pagadas,
+   cuántas faltan después de esta y cuánto, mes de la última. Solo lleva la cuenta: NO suma en totals() (las cuotas ya vienen dentro
+   del resumen de la tarjeta, que está en los gastos fijos). */
+const CUO_MAX=60, CUO_MAX_N=72;
+const mesOk = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v||'');
+function cuoMes(mk, n){ const [y,m]=mk.split('-').map(Number), t=y*12+(m-1)+n; return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`; }
+function cuoEntre(a, b){ const [ya,ma]=a.split('-').map(Number), [yb,mb]=b.split('-').map(Number); return (yb*12+mb)-(ya*12+ma); }
+function limpiarCuotas(c){ const l=c.cuotas; if(l===undefined) return; const out=[], ids=new Set();
+  if(Array.isArray(l)) l.forEach(q=>{ if(!q || typeof q!=='object' || out.length>=CUO_MAX) return;
+    const desc=typeof q.desc==='string'?q.desc.trim().slice(0,80):'', monto=Number(q.monto), n=Number(q.n);
+    if(!desc || !(monto>0) || monto>1e10 || !Number.isInteger(n) || n<2 || n>CUO_MAX_N || !mesOk(q.desde)) return;
+    let id=typeof q.id==='string' && q.id ? q.id.slice(0,20) : uid(); while(ids.has(id)) id=uid(); ids.add(id);
+    const r={id, desc, monto:r2(monto), n, desde:q.desde}; if(typeof q.medio==='string' && MEDIOS_TARJ.includes(q.medio)) r.medio=q.medio; out.push(r); });
+  if(out.length) c.cuotas=out; else delete c.cuotas; }
+function cuoInfo(q, mk=mesClave()){ const i=cuoEntre(q.desde, mk)+1, pag=Math.max(0,Math.min(i,q.n)), faltan=q.n-pag, fin=cuoMes(q.desde,q.n-1);
+  const est = i<1 ? 'fut' : i>q.n ? 'term' : i===q.n ? 'fin' : 'act';
+  return {i, est, pag, faltan, falta:r2(faltan*q.monto), total:r2(q.n*q.monto), fin, activa: est==='act'||est==='fin'}; }
+function cuoTxt(q, f=cuoInfo(q)){
+  if(f.est==='fut') return `Empieza en ${mesNombre(q.desde)} · ${q.n} cuotas`;
+  if(f.est==='term') return `Terminó en ${mesNombre(f.fin)}`;
+  if(f.est==='fin') return `Cuota ${f.i} de ${q.n} · es la última`;
+  return `Cuota ${f.i} de ${q.n} · faltan ${f.faltan} (${money(f.falta)}) · termina en ${mesNombre(f.fin)}`; }
+function cuotasData(mk=mesClave()){ const l=(config.cuotas||[]).map(q=>({q, f:cuoInfo(q,mk)}));
+  const act=l.filter(o=>o.f.activa).sort((a,b)=>a.f.fin.localeCompare(b.f.fin)), fut=l.filter(o=>o.f.est==='fut').sort((a,b)=>a.q.desde.localeCompare(b.q.desde)),
+    term=l.filter(o=>o.f.est==='term').sort((a,b)=>b.f.fin.localeCompare(a.f.fin));
+  return {act, fut, term, mes:r2(act.reduce((a,o)=>a+o.q.monto,0)), falta:r2(act.concat(fut).reduce((a,o)=>a+o.f.falta,0)), n:l.length}; }
+function cuoFila({q,f}){ const pct=Math.round(f.pag/q.n*100);
+  return `<button type="button" class="cuo-row" data-cuo="${q.id}" aria-label="${esc(q.desc)}: ${esc(cuoTxt(q,f))}. Editar"><span class="cuo-top"><b>${esc(q.desc)}</b><span>${money(q.monto)}</span></span>
+    <span class="cuo-m">${q.medio?esc(MEDIOS[q.medio])+' · ':''}${q.n} cuotas · total ${money(f.total)}</span><span class="cuo-est ${f.est}">${esc(cuoTxt(q,f))}</span>
+    ${f.est==='fut'?'':`<span class="prov-bar" role="img" aria-label="${f.pag} de ${q.n} cuotas"><i style="width:${Math.max(2,pct)}%"></i></span>`}</button>`; }
+function sheetCuotas(){ const d=cuotasData(), mesTxt=esc(mesNombre(mesClave()));
+  const body = `<p class="sheet-note">Las cuotas ya vienen dentro del resumen de cada tarjeta, que está en tus gastos fijos: acá solo llevás la cuenta, no se suman de nuevo.</p>
+    ${d.n ? `<div class="cuo-tot" id="cuo-tot"><div><small>En ${mesTxt}</small><b>${money(d.mes)}</b><small>${d.act.length} ${d.act.length===1?'cuota':'cuotas'}</small></div><div><small>Falta pagar</small><b>${money(d.falta)}</b><small>después de este mes</small></div></div>
+      <div id="cuo-lista">${d.act.concat(d.fut).map(cuoFila).join('') || '<p class="sheet-note">No tenés cuotas en curso.</p>'}</div>
+      ${d.term.length?`<details class="cuo-term"><summary>Terminadas (${d.term.length})</summary>${d.term.map(cuoFila).join('')}</details>`:''}`
+    : `<div class="empty" id="cuo-vacio"><b>Todavía no anotaste compras en cuotas</b>Tocá «Agregar compra» y fijate cuánto te falta y cuándo terminás.</div>`}`;
+  openSheet({title:'Compras en cuotas', body, actions:[{label:'Listo',cls:'ghost',fn:()=>{}},{label:'Agregar compra',primary:true,fn:()=>{ sheetCuota(); return false; }}]});
+  sheetActual?.form.querySelectorAll('[data-cuo]').forEach(b=>b.onclick=()=>sheetCuota(b.dataset.cuo)); }
+async function cuoGuardarLista(nueva, msg){ const cfg=config, prev=config.cuotas ? JSON.parse(JSON.stringify(config.cuotas)) : undefined;
+  if(nueva.length) config.cuotas=nueva; else delete config.cuotas; await saveAll(); render(); sheetCuotas();
+  toast(msg, async()=>{ if(config!==cfg){ toast('Ya no se puede deshacer'); return; } if(prev) config.cuotas=prev; else delete config.cuotas; await saveAll(); render();
+    if(sheetActual?.form.querySelector('#cuo-tot,#cuo-vacio')) sheetCuotas(); toast('Cuotas como antes'); }); }
+function sheetCuota(id){ const q=id ? (config.cuotas||[]).find(x=>x.id===id) : null; if(id && !q){ toast('Esa compra ya no está'); return; }
+  const f=q?cuoInfo(q):null, act = q ? (f.activa ? f.i : '') : 1;
+  const guardar=async(form,fd)=>{ const errores={}, desc=String(fd.get('desc')||'').trim(), monto=montoCampo(fd,'monto',errores,true), nTxt=String(fd.get('n')||'').trim(), aTxt=String(fd.get('actual')||'').trim();
+    const n=Number(nTxt), a=Number(aTxt);
+    if(!desc) errores.desc='Escribí qué compraste';
+    if(!Number.isInteger(n) || n<2 || n>CUO_MAX_N) errores.n=`Entre 2 y ${CUO_MAX_N} cuotas`;
+    if(aTxt && (!Number.isInteger(a) || a<1)) errores.actual='Escribí el número de cuota (1, 2, 3…)';
+    else if(aTxt && !errores.n && a>n) errores.actual=`No puede ser más que ${n}`;
+    else if(!aTxt && !q) errores.actual='¿Qué cuota viene este mes? Si es nueva, 1';
+    if(!q && (config.cuotas||[]).length>=CUO_MAX) errores.desc=`Llegaste al máximo de ${CUO_MAX} compras: borrá alguna terminada`;
+    if(monto!=='' && monto>1e10) errores.monto='Revisá el monto';
+    if(!validarForm(form, errores)) return false;
+    const desde = aTxt ? cuoMes(mesClave(), -(a-1)) : q.desde, medio=String(fd.get('medio')||'');
+    const r={id:q?q.id:uid(), desc:desc.slice(0,80), monto:r2(monto), n, desde, ...(MEDIOS_TARJ.includes(medio)?{medio}:{})};
+    const l=(config.cuotas||[]).map(x=>({...x})); if(q) l[l.findIndex(x=>x.id===q.id)]=r; else l.push(r);
+    await cuoGuardarLista(l, q?'Compra en cuotas guardada':`Listo: ${r.desc} en ${n} cuotas`); return false; };
+  const actions=[{label:'Volver',cls:'ghost',fn:()=>{ sheetCuotas(); return false; }}];
+  if(q) actions.push({label:'Eliminar',cls:'danger',fn:async()=>{ await cuoGuardarLista((config.cuotas||[]).filter(x=>x.id!==q.id).map(x=>({...x})), `Se eliminó «${q.desc}»`); return false; }});
+  actions.push({label:q?'Guardar':'Agregar',primary:true,fn:guardar});
+  openSheet({title:q?'Editar compra en cuotas':'Nueva compra en cuotas', actions, body:`
+    <p class="sheet-note">Copiá los datos del resumen de la tarjeta (dice, por ejemplo, «C.03/06»: cuota 3 de 6).</p>
+    <div class="fields"><div class="field full"><label>¿Qué compraste?</label><input class="inp" name="desc" maxlength="80" placeholder="Ej: Heladera" value="${esc(q?.desc||'')}" autocomplete="off"></div>
+    <div class="field"><label>Monto de cada cuota</label><input class="inp money" name="monto" inputmode="decimal" placeholder="$ 0" value="${q?esc(String(q.monto).replace('.',',')):''}"></div>
+    <div class="field"><label>Cantidad de cuotas</label><input class="inp" name="n" type="number" inputmode="numeric" min="2" max="${CUO_MAX_N}" placeholder="Ej: 6" value="${q?q.n:''}"></div>
+    <div class="field"><label>Cuota de ${esc(mesNombre(mesClave()))}</label><input class="inp" name="actual" type="number" inputmode="numeric" min="1" placeholder="${q&&!f.activa?(f.est==='fut'?'Todavía no empezó':'Ya terminó'):'Ej: 1'}" value="${act}"></div>
+    <div class="field"><label>Tarjeta</label><select class="inp" name="medio"><option value="">Sin indicar</option>${MEDIOS_TARJ.map(k=>`<option value="${k}" ${q?.medio===k?'selected':''}>${MEDIOS[k]}</option>`).join('')}</select></div></div>
+    ${q?`<p class="sheet-note" id="cuo-info">${esc(cuoTxt(q,f))}.</p>`:''}`}); }
 function movCampos(pref=''){
   const at=movAtajos();
   return `${at.length?`<div class="atajos" role="group" aria-label="Gastos frecuentes">${at.map((o,i)=>`<button type="button" class="atajo" data-act="mov-atajo" data-i="${i}" title="${esc(o.d)} · ${cat(o.c).label}${o.m?` · ${money(o.m)}`:''}">${esc(o.d)}</button>`).join('')}</div>`:''}
@@ -4453,7 +4535,8 @@ function viewMov(t){
     ${current.movimientos.length?`<div class="mov-filtros" data-key="mov-filtros"><span class="mf-q">${svg('search')}<input class="inp" type="search" id="mov-buscar" value="${esc(ui.movQ)}" placeholder="Buscar" aria-label="Buscar movimientos" autocomplete="off"></span>
       <select class="inp" id="mov-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===ui.movCat?'selected':''}>${v.label}</option>`).join('')}</select></div>`:''}
     ${(l=>l.length?`<div class="etq-chips" role="group" aria-label="Filtrar por etiqueta" data-key="etq-chips">${l.map(e=>`<button type="button" data-act="mov-etq" data-etq="${esc(e)}" aria-pressed="${normTxt(ui.movQ)==='#'+e}">#${esc(e)}</button>`).join('')}<button type="button" class="link" data-act="etiquetas">Ver por etiqueta</button></div>`:'')(etqData().mes.map(o=>o.e))}
-    ${(d=>d.n?`<div class="mov-tarj" id="mov-tarj" data-key="mov-tarj"><span>Con tarjeta de crédito este mes: <b>${money(d.t)}</b> (${d.n} ${d.n===1?'gasto':'gastos'})</span><ul>${d.por.map(o=>`<li data-medio="${o.k}">${esc(o.label)}: <b>${money(o.t)}</b>${(e=>e&&tarjFechasDe(o.k)?.cierre?` <span class="tf-li ${e.cls}">· ${e.cls==='paso'?`cerró el ${tfDM(tarjFechasDe(o.k).cierre)}`:`cierra ${tfDM(tarjFechasDe(o.k).cierre)}`}</span>`:'')(tarjFechaEstado(o.k))}</li>`).join('')}</ul>${tarjAlResumen()?`<small>No suman en ${esc(current.mesLabel)}: los vas a pagar con el resumen de cada tarjeta, que ya está en tus gastos fijos. Así no se cuentan dos veces.</small>`:`<small>Estos gastos también van a venir en el resumen de la tarjeta. Si los pagás con ese resumen, activá «Lo de tarjeta va al resumen» para no contarlos dos veces.</small>`}<button type="button" class="tarj-sw" data-act="tarj-resumen" role="switch" aria-checked="${tarjAlResumen()}"><span class="tarj-sw-k" aria-hidden="true"></span>Lo de tarjeta va al resumen</button><button type="button" class="link tf-link" data-act="tarj-fechas">${config.tarjFechas?'Cierre y vencimiento de cada tarjeta':'Anotar cierre y vencimiento de cada tarjeta'}</button></div>`:'')(tarjetaDelMes())}
+    ${(d=>d.n?`<div class="mov-tarj" id="mov-tarj" data-key="mov-tarj"><span>Con tarjeta de crédito este mes: <b>${money(d.t)}</b> (${d.n} ${d.n===1?'gasto':'gastos'})</span><ul>${d.por.map(o=>`<li data-medio="${o.k}">${esc(o.label)}: <b>${money(o.t)}</b>${(e=>e&&tarjFechasDe(o.k)?.cierre?` <span class="tf-li ${e.cls}">· ${e.cls==='paso'?`cerró el ${tfDM(tarjFechasDe(o.k).cierre)}`:`cierra ${tfDM(tarjFechasDe(o.k).cierre)}`}</span>`:'')(tarjFechaEstado(o.k))}</li>`).join('')}</ul>${tarjAlResumen()?`<small>No suman en ${esc(current.mesLabel)}: los vas a pagar con el resumen de cada tarjeta, que ya está en tus gastos fijos. Así no se cuentan dos veces.</small>`:`<small>Estos gastos también van a venir en el resumen de la tarjeta. Si los pagás con ese resumen, activá «Lo de tarjeta va al resumen» para no contarlos dos veces.</small>`}<button type="button" class="tarj-sw" data-act="tarj-resumen" role="switch" aria-checked="${tarjAlResumen()}"><span class="tarj-sw-k" aria-hidden="true"></span>Lo de tarjeta va al resumen</button><button type="button" class="link tf-link" data-act="tarj-fechas">${config.tarjFechas?'Cierre y vencimiento de cada tarjeta':'Anotar cierre y vencimiento de cada tarjeta'}</button>${config.cuotas?'':'<button type="button" class="link tf-link" data-act="cuotas">Anotar compras en cuotas</button>'}</div>`:'')(tarjetaDelMes())}
+    ${(d=>d.n?`<div class="mov-cuo" id="mov-cuo" data-key="mov-cuo"><span>${d.act.length?`En cuotas este mes: <b>${money(d.mes)}</b> (${d.act.length} ${d.act.length===1?'compra':'compras'}) · falta ${money(d.falta)}`:`Sin cuotas este mes${d.fut.length?` · falta ${money(d.falta)}`:''}`}</span><button type="button" class="link" data-act="cuotas">Ver cuotas</button></div>`:'')(cuotasData())}
     ${current.movimientos.length && !current.movimientos.some(m=>adjDe(m).length) ? `<p class="mov-pista" data-key="mov-pista">Tocá un movimiento para guardar la foto del ticket.</p>` : ''}
     ${hayFiltro && !filt.length? `<div class="empty"><b>Nada coincide</b>Probá con otra palabra o categoría.<br><button class="link" data-act="mov-limpiar" style="margin-top:8px">Limpiar búsqueda</button></div>` : ''}
     ${days.length? days.map(d=>{ const tot=byDay[d].reduce((a,m)=>a+Number(m.monto),0);
@@ -5540,6 +5623,7 @@ const MENU = {
   anual(){ sheetAnual(); },
   etiquetas(){ sheetEtiquetas(); },
   tarjfechas(){ sheetTarjFechas(); },
+  cuotas(){ sheetCuotas(); },
   ahorrotend(){ sheetAhorroTend(); },
   reales(){ sheetReales(); },
   simular(){ sheetSimular(); },
@@ -5729,6 +5813,7 @@ function sheetMenu(){
     it('anual','table','Resumen anual',(d=>`${d.y}: ahorro ${conSigno(d.tot.ahorro)}`+(d.mejor?` · mejor mes ${d.mejor.nombre.toLowerCase()}`:''))(anualData(parseMes(current.mesLabel)[1])))+
     it('etiquetas','etq','Etiquetas',(l=>l.length?`Este mes: ${l.slice(0,3).map(e=>'#'+esc(e)).join(' ')}${l.length>3?' y más':''}`:'Juntá gastos de distintas categorías (#vacaciones)')(etqData().mes.map(o=>o.e)))+
     it('tarjfechas','card','Cierre y vencimiento de tarjetas',(l=>l.length?l.slice(0,2).map(k=>`${MEDIOS[k]}: ${tarjFechaEstado(k).txt.split(' · ')[0].toLowerCase()}`).join(' · '):'Cuándo cierra y vence cada tarjeta')(TARJ_FECHAS.filter(k=>tarjFechasDe(k))))+
+    it('cuotas','card','Compras en cuotas',(d=>d.act.length?`Este mes ${money(d.mes)} · falta ${money(d.falta)}`:d.n?`Falta ${money(d.falta)}`:'Cuota actual, cuánto falta y cuándo termina')(cuotasData()))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
     it('reales','pace','Valores reales',(d=>d.base?`En pesos de ${esc(d.base.mes)} según ${esc(idxNombre())}`:'Tu ahorro sin la inflación, con un índice que cargás vos')(realData()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
@@ -5943,6 +6028,7 @@ document.addEventListener('click', async e=>{
     case 'mov-etq': { const q='#'+el.dataset.etq; ui.movQ = normTxt(ui.movQ)===q ? '' : q; render(); { const i=document.getElementById('mov-buscar'); if(i) i.value=ui.movQ; } document.querySelector(`[data-act=mov-etq][data-etq="${el.dataset.etq}"]`)?.focus({preventScroll:true}); break; }
     case 'etiquetas': sheetEtiquetas(); break;
     case 'tarj-fechas': sheetTarjFechas(); break;
+    case 'cuotas': sheetCuotas(); break;
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
       const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now(), ...(etqDe(m).length?{etq:etqDe(m).slice()}:{}), ...(medioDe(m)?{medio:medioDe(m)}:{})};
       current.movimientos.push(n); await saveAll(); render();
