@@ -5071,6 +5071,59 @@ def cuotas(b):
         check(page.locator('.sheet #cuo-lista [data-cuo]').count() == 2, f'{label}: se abre desde el menú')
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def cuotas_proy(b):
+    """(v4.29, ítem 66) Proyección de cuotas de los próximos 6 meses: cálculo (total, promedio, baja, libre, después,
+    termina/empieza), sin cuotas, no suma a los gastos, hoja en 390/1280 claro/oscuro con contraste y sin scroll lateral."""
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    cu = [{'id': 'a', 'desc': 'Heladera', 'monto': 100000, 'n': 6, 'desde': '2026-10'}, {'id': 'b', 'desc': 'Zapatillas', 'monto': 20000, 'n': 3, 'desde': '2026-10'},
+          {'id': 'c', 'desc': 'Vieja', 'monto': 5000, 'n': 2, 'desde': '2026-01'}, {'id': 'd', 'desc': 'Auriculares', 'monto': 1000, 'n': 4, 'desde': '2027-03'}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}],
+                       'gastos': [{'id': 'g1', 'nombre': 'Visa Banco Nación', 'estimado': 500000, 'categoria': 'tarjeta', 'vence': 5, 'nota': ''}], 'presupuestos': {}, 'recibos': [], 'cuotas': cu},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': []},
+            'history': [],
+            'meta': {'schemaVersion': 5, 'appVersion': '4.28', 'vistoNovedades': ['4.28'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1798000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-31T10:00:00'
+    print('\n== Cuotas próximos 6 meses (v4.29): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    p = page.evaluate("(p=>({t:p.meses.map(m=>m.t), mk:p.meses.map(m=>m.mk), n:p.meses.map(m=>m.n), ult:p.meses.map(m=>m.ult), emp:p.meses.map(m=>m.emp), total:p.total, prom:p.prom, actual:p.actual, despues:p.despues, libre:p.libre, baja:p.baja&&p.baja.mk}))(cuoProy())")
+    check(p['mk'] == ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06'], f"meses después del abierto {p['mk']}")
+    check(p['t'] == [100000, 100000, 101000, 1000, 1000, 1000] and p['n'] == [1, 1, 2, 1, 1, 1], f"monto y cantidad por mes {p['t']} {p['n']}")
+    check(p['ult'][2] == ['Heladera'] and p['emp'][2] == ['Auriculares'] and p['ult'][5] == ['Auriculares'] and p['ult'][0] == [], f"terminan y empiezan {p['ult']} {p['emp']}")
+    check(p['total'] == 304000 and p['prom'] == 50666.67 and p['actual'] == 120000 and p['baja'] == '2027-01' and p['despues'] == 0 and p['libre'] is None, f'totales {p}')
+    check(p['total'] == page.evaluate('cuotasData().falta'), 'coincide con «falta pagar» cuando todo termina en 6 meses')
+    page.evaluate("config.cuotas.push({id:'e',desc:'Tele',monto:10000,n:12,desde:'2026-12'})")
+    p = page.evaluate("(p=>({despues:p.despues, libre:p.libre, t:p.meses[0].t}))(cuoProy())")
+    check(p == {'despues': 50000, 'libre': None, 't': 110000}, f'lo que queda después del sexto mes {p}')
+    page.evaluate("config.cuotas=[{id:'a',desc:'A',monto:1000,n:3,desde:'2026-11'}]")
+    p = page.evaluate("(p=>({t:p.meses.map(m=>m.t), libre:p.libre, despues:p.despues}))(cuoProy())")
+    check(p == {'t': [1000, 0, 0, 0, 0, 0], 'libre': '2027-02', 'despues': 0}, f'desde cuándo ya no hay cuotas {p}')
+    h = page.evaluate('cuoProyHTML()').replace('\xa0', ' ')
+    check('Desde febrero 2027 ya no tenés cuotas' in h, f'texto libre {h[:200]}')
+    page.evaluate("config.cuotas=[{id:'a',desc:'A',monto:1000,n:2,desde:'2026-11'}]")
+    check('No tenés cuotas comprometidas' in page.evaluate('cuoProyHTML()'), 'sin cuotas en los próximos meses')
+    check(page.evaluate('totals().variables') == 0, 'no suma a los gastos del mes')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'cuotas6 {w} {theme}'
+        print(f'\n== Cuotas próximos 6 meses (v4.29) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=cuotas]')
+        page.click('.sheet [data-run=cuotas]'); page.wait_for_selector('.sheet #cuo-proy')
+        t = txt(page, '#cuo-proy')
+        check('Próximos 6 meses' in t and '$ 304.000' in t and 'promedio $ 50.667' in t or 'promedio $ 50.666,67' in t, f'{label}: encabezado {t[:160]}')
+        check(page.locator('#cuo-proy .cp-row').count() == 6, f'{label}: 6 filas')
+        r3 = txt(page, '#cuo-proy .cp-row[data-mk="2027-03"]')
+        check('$ 101.000' in r3 and 'termina: Heladera' in r3 and 'empieza: Auriculares' in r3 and '2 cuotas' in r3, f'{label}: fila de marzo {r3}')
+        check('Desde enero 2027 pagás $ 100.000 por mes en cuotas ($ 20.000 menos que ahora)' in t, f'{label}: baja {t}')
+        wmax = page.evaluate("document.querySelector('#cuo-proy .cp-row[data-mk=\"2027-03\"] .cp-bar i').style.width")
+        check(wmax == '100%', f'{label}: el mes más alto llena la barra {wmax}')
+        check(page.locator('.sheet #cuo-lista [data-cuo]').count() == 3, f'{label}: la lista sigue abajo')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v429-proy-{w}-{theme}.png'), full_page=True)
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -5079,7 +5132,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas, cuotas]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas, cuotas, cuotas_proy]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 

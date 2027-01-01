@@ -482,6 +482,10 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .cuo-row{display:block;width:100%;text-align:left;background:none;border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 8px;font:inherit;color:var(--text);cursor:pointer;box-sizing:border-box}.cuo-row:hover{border-color:var(--primary)}
 .cuo-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.cuo-top b{font-size:14.5px;overflow-wrap:anywhere;min-width:0}.cuo-top span{font-weight:700;white-space:nowrap}
 .cuo-m{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}.cuo-est{display:block;font-size:13px;font-weight:600;color:var(--primary);margin-top:4px}.cuo-est.fin{color:var(--warn)}.cuo-est.term,.cuo-est.fut{color:var(--muted);font-weight:500}
+.cuo-proy{margin:0 0 14px}.cuo-proy h3{font-size:15px;margin:0 0 4px;color:var(--text)}.cp-res{margin:0 0 8px;font-size:13.5px;color:var(--muted)}.cp-res b{color:var(--text)}
+.cp-lista{list-style:none;margin:0;padding:0}.cp-row{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border)}.cp-row:last-child{border-bottom:0}
+.cp-mes{font-size:13px;font-weight:600;white-space:nowrap;color:var(--text)}.cp-bar{height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}.cp-bar i{display:block;height:100%;border-radius:99px;background:var(--primary)}.cp-t{font-size:14px;white-space:nowrap;color:var(--text)}
+.cp-det{grid-column:2/4;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.cp-nota{margin-top:8px}
 .cuo-row .prov-bar{margin-top:8px}details.cuo-term{margin-top:6px}details.cuo-term summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}.mov-tarj .tf-li{color:var(--muted)}.mov-tarj .tf-li.paso{color:var(--warn)}
 fieldset.tf-g{border:1px solid var(--border);border-radius:12px;margin:0 0 12px;padding:10px 12px 12px;min-width:0}
 fieldset.tf-g legend{padding:0 4px;font-weight:700;font-size:14px;color:var(--text)}
@@ -854,8 +858,12 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.28';
+const VERSION = '4.29';
 const CHANGELOG = [
+  {v:'4.29', fecha:'1 ene 2027', items:[
+    'Nuevo en «Compras en cuotas»: «Próximos 6 meses». Ves mes por mes cuánto tenés comprometido en cuotas, cuántas son y cuáles terminan, con una barra para comparar.',
+    'Arriba te dice el total de los 6 meses, el promedio por mes, desde cuándo baja lo que pagás y cuánto queda para después. Si en algún mes ya no tenés cuotas, también te lo dice.',
+    'Es solo para planificar: no se suma a tus gastos, porque las cuotas ya vienen dentro del resumen de cada tarjeta.']},
   {v:'4.28', fecha:'31 dic 2026', items:[
     'Nuevo: «Compras en cuotas» (menú ⋮ y desde Movimientos). Anotás qué compraste, cuánto es cada cuota, cuántas son y cuál viene este mes, y la app te dice en qué cuota vas, cuánto te falta y en qué mes terminás.',
     'Arriba ves cuánto pagás este mes en cuotas y cuánto te falta en total. Las terminadas quedan aparte. Se puede editar o borrar cada compra, con «Deshacer».',
@@ -4426,6 +4434,30 @@ function cuotasData(mk=mesClave()){ const l=(config.cuotas||[]).map(q=>({q, f:cu
   const act=l.filter(o=>o.f.activa).sort((a,b)=>a.f.fin.localeCompare(b.f.fin)), fut=l.filter(o=>o.f.est==='fut').sort((a,b)=>a.q.desde.localeCompare(b.q.desde)),
     term=l.filter(o=>o.f.est==='term').sort((a,b)=>b.f.fin.localeCompare(a.f.fin));
   return {act, fut, term, mes:r2(act.reduce((a,o)=>a+o.q.monto,0)), falta:r2(act.concat(fut).reduce((a,o)=>a+o.f.falta,0)), n:l.length}; }
+const CUO_PROY=6;
+/* (v4.29, ítem 66) Proyección: lo comprometido en cuotas en cada uno de los próximos `n` meses después del mes abierto.
+   Solo lectura: no toca datos ni suma en totals(). despues = lo que queda después del último mes proyectado. */
+function cuoProy(n=CUO_PROY, base=mesClave()){ const l=config.cuotas||[], meses=[];
+  for(let k=1;k<=n;k++){ const mk=cuoMes(base,k); let t=0, c=0; const ult=[], emp=[];
+    l.forEach(q=>{ const f=cuoInfo(q,mk); if(!f.activa) return; t+=q.monto; c++; if(f.est==='fin') ult.push(q.desc); if(f.i===1) emp.push(q.desc); });
+    meses.push({mk, t:r2(t), n:c, ult, emp}); }
+  const total=r2(meses.reduce((a,m)=>a+m.t,0)), max=Math.max(0,...meses.map(m=>m.t)), actual=cuotasData(base).mes;
+  const ultMk=cuoMes(base,n), despues=r2(l.reduce((a,q)=>a+cuoInfo(q,ultMk).falta,0));
+  let libre=null; for(let k=meses.length-1;k>=0 && meses[k].t===0;k--) libre=meses[k].mk;
+  const baja=meses.find(m=>m.t<actual-0.005)||null;
+  return {meses, total, max, actual, prom:r2(total/n), despues, libre:despues>0?null:libre, baja}; }
+function cuoProyHTML(p=cuoProy()){ if(!p.total) return `<div class="cuo-proy" id="cuo-proy"><h3>Próximos ${p.meses.length} meses</h3><p class="sheet-note">No tenés cuotas comprometidas en los próximos ${p.meses.length} meses.</p></div>`;
+  const notas=[];
+  if(p.baja) notas.push(`Desde ${esc(mesNombre(p.baja.mk))} pagás ${money(p.baja.t)} por mes en cuotas${p.actual?` (${money(r2(p.actual-p.baja.t))} menos que ahora)`:''}.`);
+  if(p.libre) notas.push(`Desde ${esc(mesNombre(p.libre))} ya no tenés cuotas.`);
+  else if(p.despues) notas.push(`Después de ${esc(mesNombre(p.meses[p.meses.length-1].mk))} quedan ${money(p.despues)} por pagar.`);
+  return `<div class="cuo-proy" id="cuo-proy"><h3>Próximos ${p.meses.length} meses</h3>
+    <p class="cp-res">Tenés <b>${money(p.total)}</b> comprometidos en cuotas · promedio ${money(p.prom)} por mes</p>
+    <ul class="cp-lista">${p.meses.map(m=>{ const pct=p.max?Math.round(m.t/p.max*100):0, det=[];
+      if(m.ult.length) det.push(`termina${m.ult.length>1?'n':''}: ${m.ult.map(esc).join(', ')}`); if(m.emp.length) det.push(`empieza${m.emp.length>1?'n':''}: ${m.emp.map(esc).join(', ')}`);
+      return `<li class="cp-row" data-mk="${m.mk}"><span class="cp-mes">${esc(recMesCorto(m.mk))}</span><span class="cp-bar" role="img" aria-label="${esc(mesNombre(m.mk))}: ${money(m.t)}"><i style="width:${m.t?Math.max(2,pct):0}%"></i></span><b class="cp-t">${m.t?money(m.t):'—'}</b>
+        <small class="cp-det">${m.n?`${m.n} ${m.n===1?'cuota':'cuotas'}`:'Sin cuotas'}${det.length?' · '+det.join(' · '):''}</small></li>`; }).join('')}</ul>
+    ${notas.length?`<p class="sheet-note cp-nota">${notas.join(' ')}</p>`:''}</div>`; }
 function cuoFila({q,f}){ const pct=Math.round(f.pag/q.n*100);
   return `<button type="button" class="cuo-row" data-cuo="${q.id}" aria-label="${esc(q.desc)}: ${esc(cuoTxt(q,f))}. Editar"><span class="cuo-top"><b>${esc(q.desc)}</b><span>${money(q.monto)}</span></span>
     <span class="cuo-m">${q.medio?esc(MEDIOS[q.medio])+' · ':''}${q.n} cuotas · total ${money(f.total)}</span><span class="cuo-est ${f.est}">${esc(cuoTxt(q,f))}</span>
@@ -4433,6 +4465,7 @@ function cuoFila({q,f}){ const pct=Math.round(f.pag/q.n*100);
 function sheetCuotas(){ const d=cuotasData(), mesTxt=esc(mesNombre(mesClave()));
   const body = `<p class="sheet-note">Las cuotas ya vienen dentro del resumen de cada tarjeta, que está en tus gastos fijos: acá solo llevás la cuenta, no se suman de nuevo.</p>
     ${d.n ? `<div class="cuo-tot" id="cuo-tot"><div><small>En ${mesTxt}</small><b>${money(d.mes)}</b><small>${d.act.length} ${d.act.length===1?'cuota':'cuotas'}</small></div><div><small>Falta pagar</small><b>${money(d.falta)}</b><small>después de este mes</small></div></div>
+      ${cuoProyHTML()}
       <div id="cuo-lista">${d.act.concat(d.fut).map(cuoFila).join('') || '<p class="sheet-note">No tenés cuotas en curso.</p>'}</div>
       ${d.term.length?`<details class="cuo-term"><summary>Terminadas (${d.term.length})</summary>${d.term.map(cuoFila).join('')}</details>`:''}`
     : `<div class="empty" id="cuo-vacio"><b>Todavía no anotaste compras en cuotas</b>Tocá «Agregar compra» y fijate cuánto te falta y cuándo terminás.</div>`}`;
@@ -5813,7 +5846,7 @@ function sheetMenu(){
     it('anual','table','Resumen anual',(d=>`${d.y}: ahorro ${conSigno(d.tot.ahorro)}`+(d.mejor?` · mejor mes ${d.mejor.nombre.toLowerCase()}`:''))(anualData(parseMes(current.mesLabel)[1])))+
     it('etiquetas','etq','Etiquetas',(l=>l.length?`Este mes: ${l.slice(0,3).map(e=>'#'+esc(e)).join(' ')}${l.length>3?' y más':''}`:'Juntá gastos de distintas categorías (#vacaciones)')(etqData().mes.map(o=>o.e)))+
     it('tarjfechas','card','Cierre y vencimiento de tarjetas',(l=>l.length?l.slice(0,2).map(k=>`${MEDIOS[k]}: ${tarjFechaEstado(k).txt.split(' · ')[0].toLowerCase()}`).join(' · '):'Cuándo cierra y vence cada tarjeta')(TARJ_FECHAS.filter(k=>tarjFechasDe(k))))+
-    it('cuotas','card','Compras en cuotas',(d=>d.act.length?`Este mes ${money(d.mes)} · falta ${money(d.falta)}`:d.n?`Falta ${money(d.falta)}`:'Cuota actual, cuánto falta y cuándo termina')(cuotasData()))+
+    it('cuotas','card','Compras en cuotas',(d=>d.act.length?`Este mes ${money(d.mes)} · falta ${money(d.falta)}`:d.n?`Falta ${money(d.falta)}`:'Cuota actual, cuánto falta, cuándo termina y los próximos 6 meses')(cuotasData()))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
     it('reales','pace','Valores reales',(d=>d.base?`En pesos de ${esc(d.base.mes)} según ${esc(idxNombre())}`:'Tu ahorro sin la inflación, con un índice que cargás vos')(realData()))+
     it('informe','print','Informe del mes','Para imprimir o guardar como PDF')+
