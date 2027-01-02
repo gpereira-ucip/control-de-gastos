@@ -466,6 +466,9 @@ i.ok{background:var(--pos);box-shadow:none} i.pronto,i.hoy{background:var(--warn
 .etq-ayuda{display:block;font-size:12px;color:var(--muted);margin-top:4px}
 .etq-sugs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .etq-sugs button{border:1px dashed var(--border);background:none;color:var(--primary);font:inherit;font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:99px;min-height:30px;cursor:pointer}
+.cuo-tot.med-tot{grid-template-columns:repeat(3,minmax(0,1fr))}
+.med-l li{grid-template-columns:minmax(0,1fr) auto}.med-l .med-n{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.med-l li>span{flex-wrap:wrap}.med-l .med-ver{grid-column:1/-1;justify-self:start;font-size:13px;padding:0}
 .etq-g{border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px}
 .etq-g h4{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0;font-size:15px}
 .etq-g h4 span{color:var(--primary)}.etq-g h4 small{display:block;color:var(--muted);font-size:12px;font-weight:500}
@@ -858,8 +861,13 @@ button.doc-pdf,a.doc-pdf{flex:none;border:1px solid color-mix(in srgb,var(--prim
 
 <script>
 /* ---------- Versión y novedades ---------- */
-const VERSION = '4.29';
+const VERSION = '4.30';
 const CHANGELOG = [
+  {v:'4.30', fecha:'2 ene 2027', items:[
+    'Nuevo en el menú ⋮: «Medios de pago». Ves cuánto gastaste este mes en efectivo, con débito, por transferencia y con cada tarjeta, con una barra y el % de cada uno.',
+    'Arriba, el total de contado, el de tarjeta y lo que todavía no tiene medio de pago. Tocá «Ver movimientos» en cualquiera para ver solo esos gastos.',
+    'Si ya cerraste meses con medio de pago, abajo aparece la comparación de los últimos 6 meses.'
+  ]},
   {v:'4.29', fecha:'1 ene 2027', items:[
     'Nuevo en «Compras en cuotas»: «Próximos 6 meses». Ves mes por mes cuánto tenés comprometido en cuotas, cuántas son y cuáles terminan, con una barra para comparar.',
     'Arriba te dice el total de los 6 meses, el promedio por mes, desde cuándo baja lo que pagás y cuánto queda para después. Si en algún mes ya no tenés cuotas, también te lo dice.',
@@ -4302,6 +4310,34 @@ function mediosDelMes(movs=current.movimientos){ const out={}; movs.forEach(m=>{
 /* (v4.26, ítem 63 segunda parte) config.tarjResumen = true (opcional; sin cambio de esquema): los movimientos pagados con tarjeta de
    crédito no suman en el mes (variables, porCat, ámbitos, top, cierre) porque se pagan con el resumen de la tarjeta (gasto fijo).
    totals() devuelve tarjAparte/nTarjAparte; el cierre guarda hist[].detalle.tarjAparte = {t, n, por:{clave:t}}. */
+/* (v4.30, ítem 67) Medios de pago del mes: solo lectura, sin cambio de esquema. mediosData(movs) → {t, n, grupos:{contado, tarjeta, sin}
+   (cada uno {t, n, pct}), filas:[{k, label, grupo, t, n, pct}] ordenadas de mayor a menor}. pct = sobre el total de movimientos del mes
+   (con o sin medio). mediosHist() toma hist[].detalle.medios de los últimos MED_HIST_MESES meses cerrados (un mes repetido vale el más nuevo). */
+const MED_HIST_MESES=6;
+function mediosData(movs=current.movimientos){ const d=mediosDelMes(movs), tot=r2(movs.reduce((a,m)=>a+(Number(m.monto)||0),0)), pc=v=>tot>0?v/tot*100:0;
+  const filas=Object.keys(MEDIOS).filter(k=>d[k]).map(k=>({k, label:MEDIOS[k], grupo:MEDIOS_TARJ.includes(k)?'tarjeta':'contado', t:d[k].t, n:d[k].n, pct:pc(d[k].t)})).sort((a,b)=>b.t-a.t || a.label.localeCompare(b.label));
+  const g=gr=>{ const l=filas.filter(f=>f.grupo===gr), t=r2(l.reduce((a,f)=>a+f.t,0)); return {t, n:l.reduce((a,f)=>a+f.n,0), pct:pc(t)}; };
+  const sinL=movs.filter(m=>!medioDe(m)), sinT=r2(sinL.reduce((a,m)=>a+(Number(m.monto)||0),0));
+  return {t:tot, n:movs.length, filas, grupos:{contado:g('contado'), tarjeta:g('tarjeta'), sin:{t:sinT, n:sinL.length, pct:pc(sinT)}}}; }
+function mediosHist(){ const out=[], vistos=new Set();
+  for(const h of (hist||[])){ const [m,y]=parseMes(h?.mesLabel); if(m<0) continue; const k=y*12+m; if(vistos.has(k)) continue; vistos.add(k);
+    const md=h?.detalle?.medios; if(!md || typeof md!=='object') continue; let c=0, t=0;
+    Object.entries(md).forEach(([mk,o])=>{ if(!Object.hasOwn(MEDIOS,mk)) return; const v=Number(o?.t)||0; if(MEDIOS_TARJ.includes(mk)) t+=v; else c+=v; });
+    if(c||t) out.push({k, mes:h.mesLabel, contado:r2(c), tarjeta:r2(t), total:r2(c+t)}); }
+  return out.sort((a,b)=>b.k-a.k).slice(0,MED_HIST_MESES); }
+function sheetMedios(){ const d=mediosData(), hl=mediosHist(), G=d.grupos, max=d.filas.length?d.filas[0].t:1;
+  const caja=(id,tit,o)=>`<div id="${id}"><small>${tit}</small><b>${money(o.t)}</b><small>${o.n} ${o.n===1?'gasto':'gastos'} · ${Math.round(o.pct)} %</small></div>`;
+  const fila=f=>`<li data-medio-f="${f.k}"><span><i style="background:${f.grupo==='tarjeta'?'var(--warn)':'var(--primary)'}"></i>${esc(f.label)}<small class="med-n">${f.n} ${f.n===1?'gasto':'gastos'} · ${Math.round(f.pct)} %</small></span><b>${money(f.t)}</b><div class="an-bar" aria-hidden="true"><i style="width:${Math.max(2,f.t/max*100).toFixed(1)}%;background:${f.grupo==='tarjeta'?'var(--warn)':'var(--primary)'}"></i></div><button type="button" class="link med-ver" data-medio-ver="${f.k}">Ver movimientos</button></li>`;
+  const body=`<p class="sheet-note">Cuánto gastaste en ${esc(current.mesLabel)} con cada medio de pago. Cuenta los movimientos (gastos del día a día); los gastos fijos no entran acá.</p>
+    ${d.n ? `<div class="cuo-tot med-tot" id="med-tot">${caja('med-cont','Contado',G.contado)}${caja('med-tarj','Tarjeta',G.tarjeta)}${caja('med-sin','Sin indicar',G.sin)}</div>
+      ${d.filas.length ? `<ul class="an-cats med-l" id="med-lista">${d.filas.map(fila).join('')}</ul>` : `<p class="cr-nota" id="med-ninguno">Todavía no indicaste el medio de pago en ningún movimiento de este mes.</p>`}
+      ${G.sin.n ? `<p class="cr-nota" id="med-sin-nota">${G.sin.n===1?'1 movimiento no tiene':`${G.sin.n} movimientos no tienen`} medio de pago. Tocá el movimiento en «Movimientos» y elegilo en «Medio de pago».</p>` : ''}`
+    : `<div class="arch-vacio" id="med-vacio"><b>Todavía no hay movimientos en ${esc(current.mesLabel)}</b><p>Al registrar un gasto elegí el «Medio de pago» (efectivo, débito, transferencia o la tarjeta) y acá vas a ver el total de cada uno.</p></div>`}
+    ${hl.length ? `<h3 class="ca-h">Meses anteriores</h3><div class="ca-tw"><table class="ca-t" id="med-hist" aria-label="Medios de pago de meses anteriores"><thead><tr><th>Mes</th><th>Contado</th><th>Tarjeta</th></tr></thead>
+      <tbody>${hl.map(o=>`<tr data-med-mes="${esc(o.mes)}"><td>${esc(o.mes)}</td><td>${money(o.contado)}</td><td>${money(o.tarjeta)}</td></tr>`).join('')}</tbody></table></div><p class="cr-nota">Solo lo que tenía medio de pago al cerrar cada mes.</p>` : ''}`;
+  openSheet({title:'Medios de pago', body, actions:[{label:'Listo',primary:true,fn:()=>{}}]});
+  sheetActual?.form.querySelectorAll('[data-medio-ver]').forEach(b=>b.onclick=e=>{ e.preventDefault(); ui.movQ=MEDIOS[b.dataset.medioVer]; ui.movCat=''; ui.tab='movimientos'; closeSheet(); render();
+    const q=document.getElementById('mov-buscar'), c=document.getElementById('mov-cat'); if(c) c.value=''; if(q){ q.value=ui.movQ; q.scrollIntoView({block:'center'}); } }); }
 function tarjAlResumen(){ return config.tarjResumen===true; }
 function movCuenta(m){ return !(config.tarjResumen===true && esTarjeta(m)); }
 function tarjAparteDetalle(){ if(!tarjAlResumen()) return null; const d=tarjetaDelMes(); if(!d.n) return null;
@@ -5657,6 +5693,7 @@ const MENU = {
   etiquetas(){ sheetEtiquetas(); },
   tarjfechas(){ sheetTarjFechas(); },
   cuotas(){ sheetCuotas(); },
+  medios(){ sheetMedios(); },
   ahorrotend(){ sheetAhorroTend(); },
   reales(){ sheetReales(); },
   simular(){ sheetSimular(); },
@@ -5845,6 +5882,7 @@ function sheetMenu(){
     it('consanual','table','Resumen anual del consultorio',(d=>`${d.y}: resultado ${conSigno(d.tot.res)} · CSV para el contador`)(consAnualData(parseMes(current.mesLabel)[1])))+
     it('anual','table','Resumen anual',(d=>`${d.y}: ahorro ${conSigno(d.tot.ahorro)}`+(d.mejor?` · mejor mes ${d.mejor.nombre.toLowerCase()}`:''))(anualData(parseMes(current.mesLabel)[1])))+
     it('etiquetas','etq','Etiquetas',(l=>l.length?`Este mes: ${l.slice(0,3).map(e=>'#'+esc(e)).join(' ')}${l.length>3?' y más':''}`:'Juntá gastos de distintas categorías (#vacaciones)')(etqData().mes.map(o=>o.e)))+
+    it('medios','card','Medios de pago',(d=>d.n?`Contado ${money(d.grupos.contado.t)} · tarjeta ${money(d.grupos.tarjeta.t)}`+(d.grupos.sin.n?` · sin indicar ${money(d.grupos.sin.t)}`:''):'Cuánto va en efectivo, débito, transferencia y cada tarjeta')(mediosData()))+
     it('tarjfechas','card','Cierre y vencimiento de tarjetas',(l=>l.length?l.slice(0,2).map(k=>`${MEDIOS[k]}: ${tarjFechaEstado(k).txt.split(' · ')[0].toLowerCase()}`).join(' · '):'Cuándo cierra y vence cada tarjeta')(TARJ_FECHAS.filter(k=>tarjFechasDe(k))))+
     it('cuotas','card','Compras en cuotas',(d=>d.act.length?`Este mes ${money(d.mes)} · falta ${money(d.falta)}`:d.n?`Falta ${money(d.falta)}`:'Cuota actual, cuánto falta, cuándo termina y los próximos 6 meses')(cuotasData()))+
     it('ahorrotend','pace','Tendencia del ahorro',(st=>st.n?`Promedio ${conSigno(st.prom)} por mes`+(st.tend?` · ${ahorroTendTxt(st).toLowerCase()}`:''):'Cuánto ahorrás mes a mes')(ahorroTend()))+
@@ -6062,6 +6100,7 @@ document.addEventListener('click', async e=>{
     case 'etiquetas': sheetEtiquetas(); break;
     case 'tarj-fechas': sheetTarjFechas(); break;
     case 'cuotas': sheetCuotas(); break;
+    case 'medios': sheetMedios(); break;
     case 'rep-mov': { const m=current.movimientos.find(x=>x.id===id), cur=current; if(!m) break;
       const n={id:uid(), desc:m.desc, monto:m.monto, categoria:m.categoria, fecha: mesEstado().actual ? todayISO() : m.fecha, ts:Date.now(), ...(etqDe(m).length?{etq:etqDe(m).slice()}:{}), ...(medioDe(m)?{medio:medioDe(m)}:{})};
       current.movimientos.push(n); await saveAll(); render();

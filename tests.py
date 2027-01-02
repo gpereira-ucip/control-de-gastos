@@ -5124,6 +5124,75 @@ def cuotas_proy(b):
         page.screenshot(path=str(SHOTS / f'v429-proy-{w}-{theme}.png'), full_page=True)
         check(not errs, f'{label}: sin errores {errs}'); ctx.close()
 
+def medios_pago(b):
+    """(v4.30, ítem 67) Medios de pago del mes: cálculo por medio y por grupo (contado, tarjeta, sin indicar), meses anteriores desde
+    hist[].detalle.medios (sin repetidos, medio raro ignorado), hoja desde el menú, «Ver movimientos» filtra, vacío, totales intactos,
+    sin cambio de esquema; 390/1280 claro/oscuro."""
+    txt = lambda page, sel: page.inner_text(sel).replace('\xa0', ' ')
+    movs = [{'id': 'm1', 'desc': 'Verdulería', 'monto': 10000, 'categoria': 'comida', 'fecha': '2026-12-04', 'ts': 1, 'medio': 'efectivo'},
+            {'id': 'm2', 'desc': 'Kiosco', 'monto': 5000, 'categoria': 'comida', 'fecha': '2026-12-05', 'ts': 2, 'medio': 'efectivo'},
+            {'id': 'm3', 'desc': 'Nafta', 'monto': 40000, 'categoria': 'transporte', 'fecha': '2026-12-06', 'ts': 3, 'medio': 'visa-nacion'},
+            {'id': 'm4', 'desc': 'Farmacia', 'monto': 20000, 'categoria': 'salud', 'fecha': '2026-12-07', 'ts': 4, 'medio': 'transferencia'},
+            {'id': 'm5', 'desc': 'Regalo', 'monto': 25000, 'categoria': 'otros', 'fecha': '2026-12-08', 'ts': 5}]
+    histo = [{'mesLabel': 'Noviembre 2026', 'ingresos': 1, 'gastos': 1, 'ahorro': 0, 'detalle': {'medios': {'efectivo': {'t': 1000, 'n': 1}, 'mc-ciudad': {'t': 3000, 'n': 2}, 'raro': {'t': 99, 'n': 1}}}},
+             {'mesLabel': 'Noviembre 2026', 'ingresos': 1, 'gastos': 1, 'ahorro': 0, 'detalle': {'medios': {'efectivo': {'t': 7, 'n': 1}}}},
+             {'mesLabel': 'Octubre 2026', 'ingresos': 1, 'gastos': 1, 'ahorro': 0, 'detalle': {'porCat': {}}}]
+    seed = {'config': {'ingresos': [{'id': 'i1', 'nombre': 'Empleo A', 'estimado': 900000, 'nota': ''}],
+                       'gastos': [{'id': 'g1', 'nombre': 'Alquiler', 'estimado': 300000, 'categoria': 'vivienda', 'vence': 5, 'nota': ''}], 'presupuestos': {}, 'recibos': []},
+            'current': {'mesLabel': 'Diciembre 2026', 'gastos': {'g1': {'real': '', 'pagado': False}}, 'ingresos': {'i1': {'real': '', 'cobrado': False}}, 'movimientos': movs},
+            'history': histo,
+            'meta': {'schemaVersion': 5, 'appVersion': '4.29', 'vistoNovedades': ['4.29'], 'bienvenida': 'vista', 'respaldo': {'ultimo': 1798000000000, 'base': 0, 'pospuesto': None}}}
+    F = '2026-12-31T10:00:00'
+    print('\n== Medios de pago (v4.30): cálculo')
+    ctx, page, errs = new_page(b, 390, 844, seed=seed, fecha=F)
+    d = page.evaluate("(d=>({t:d.t, n:d.n, g:d.grupos, f:d.filas.map(x=>[x.k,x.t,x.n,x.grupo,Math.round(x.pct)])}))(mediosData())")
+    check(d['t'] == 100000 and d['n'] == 5, f"total del mes {d['t']} {d['n']}")
+    check(d['f'] == [['visa-nacion', 40000, 1, 'tarjeta', 40], ['transferencia', 20000, 1, 'contado', 20], ['efectivo', 15000, 2, 'contado', 15]], f"filas de mayor a menor {d['f']}")
+    g = d['g']
+    check(g['contado']['t'] == 35000 and g['contado']['n'] == 3 and g['tarjeta']['t'] == 40000 and g['sin']['t'] == 25000 and g['sin']['n'] == 1 and round(g['sin']['pct']) == 25, f'grupos {g}')
+    hl = page.evaluate('mediosHist()')
+    check(hl == [{'k': 2026*12+10, 'mes': 'Noviembre 2026', 'contado': 1000, 'tarjeta': 3000, 'total': 4000}], f'meses anteriores: repetido vale el primero, medio raro fuera, sin medios fuera {hl}')
+    check(page.evaluate('mediosData([]).t') == 0 and page.evaluate('mediosData([]).filas.length') == 0, 'sin movimientos')
+    tot = page.evaluate('totals().variables')
+    check(tot == 100000, f'no cambia los totales {tot}')
+    check(page.evaluate("JSON.parse(localStorage.getItem('%smeta')).schemaVersion" % P) == 5, 'sin cambio de esquema')
+    check(not errs, f'sin errores {errs}'); ctx.close()
+
+    for w, hh, theme in [(390, 844, 'light'), (390, 844, 'dark'), (1280, 900, 'light'), (1280, 900, 'dark')]:
+        label = f'medios {w} {theme}'
+        print(f'\n== Medios de pago (v4.30) {label}')
+        ctx, page, errs = new_page(b, w, hh, theme=theme, seed=seed, fecha=F)
+        page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=medios]')
+        mi = txt(page, '.sheet [data-run=medios]')
+        check('Contado $ 35.000' in mi and 'tarjeta $ 40.000' in mi and 'sin indicar $ 25.000' in mi, f'{label}: menú {mi}')
+        page.click('.sheet [data-run=medios]'); page.wait_for_selector('.sheet #med-tot')
+        t = txt(page, '#med-tot')
+        check('$ 35.000' in t and '$ 40.000' in t and '$ 25.000' in t and '40 %' in t, f'{label}: cajas {t}')
+        check(page.locator('#med-lista li').count() == 3, f'{label}: 3 medios')
+        r = txt(page, '#med-lista [data-medio-f=efectivo]')
+        check('Efectivo' in r and '2 gastos' in r and '$ 15.000' in r, f'{label}: fila efectivo {r}')
+        check('1 movimiento no tiene medio de pago' in txt(page, '#med-sin-nota'), f'{label}: nota sin indicar')
+        check('Noviembre 2026' in txt(page, '#med-hist') and '$ 3.000' in txt(page, '#med-hist'), f'{label}: meses anteriores')
+        wmax = page.evaluate("document.querySelector('#med-lista [data-medio-f=\"visa-nacion\"] .an-bar i').style.width")
+        check(wmax == '100%', f'{label}: el más alto llena la barra {wmax}')
+        no_hscroll(page, w, label)
+        page.wait_for_timeout(350); malos = page.evaluate(AUDIT_JS); check(not malos, f'{label}: contraste AA {malos[:3]}')
+        page.screenshot(path=str(SHOTS / f'v430-medios-{w}-{theme}.png'), full_page=True)
+        page.click('#med-lista [data-medio-ver=efectivo]'); page.wait_for_timeout(400)
+        check(page.locator('.sheet').count() == 0 and page.input_value('#mov-buscar') == 'Efectivo', f'{label}: filtra en Movimientos')
+        vis = page.evaluate("[...document.querySelectorAll('[data-act=mov-ver]')].map(x=>x.dataset.id)")
+        check(sorted(vis) == ['m1', 'm2'] or page.evaluate('movFiltrados().length') == 2, f'{label}: solo los de efectivo {vis}')
+        no_hscroll(page, w, label + ' filtro')
+        check(not errs, f'{label}: sin errores {errs}'); ctx.close()
+
+    print('\n== Medios de pago (v4.30): vacío')
+    s2 = json.loads(json.dumps(seed)); s2['current']['movimientos'] = []; s2['history'] = []
+    ctx, page, errs = new_page(b, 390, 844, seed=s2, fecha=F)
+    page.click('.appbar [data-act=menu]'); page.wait_for_selector('.sheet [data-run=medios]')
+    page.click('.sheet [data-run=medios]'); page.wait_for_selector('.sheet #med-vacio')
+    check(page.locator('#med-tot').count() == 0 and page.locator('#med-hist').count() == 0, 'vacío: sin cajas ni tabla')
+    check(not errs, f'vacío: sin errores {errs}'); ctx.close()
+
 with sync_playwright() as pw:
     exe = '/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None
     b = pw.chromium.launch(executable_path=exe) if exe else pw.chromium.launch()
@@ -5132,7 +5201,7 @@ with sync_playwright() as pw:
         for w, h in [(390, 844), (1280, 900)]:
             for theme in ['light', 'dark']:
                 flujo(b, w, h, theme)
-    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas, cuotas, cuotas_proy]:
+    for fn in [migracion, doble_copia, aviso_respaldo, respaldo_texto, deshacer, validacion, accesibilidad, redibujo, calendario, aviso_vence, ics, gcal, notif, anticipo, frecuencia, provision, debito, orden, instalar, analisis, movimientos, fijos2, experiencia, parciales, comprobantes, ahorro, archivo, resumen37, factura, simple40, recibos, recibo_detalle, recibo_evo, recibo_baja, servicios, importar, tickets, facturas_serv, espacio, respaldo_completo, arrastrar, ficha, lectura, primera_vez, aguinaldo, cobros, diacobro, recibo_pct, consultorio, ambitos, consres, consanual, ahorrotend, reales, anual, etiquetas, medios, tarjres, tarjfechas, cuotas, cuotas_proy, medios_pago]:
         if not SOLO or fn.__name__ in SOLO: fn(b)
     b.close()
 
